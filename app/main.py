@@ -597,21 +597,68 @@ templates.env.globals["nav_tools"] = nav_tools
 templates.env.globals["nav_reports"] = nav_reports
 
 
+def _home_views(user) -> list[dict]:
+    """The sales panel's views for this person: their accounts (as an account manager), their
+    brands (as a PM) — linked on /admin/users — then everyone. First = the default."""
+    out = []
+    if user is not None and getattr(user, "ns_rep_id", None):
+        out.append({"key": "am", "label": "My accounts", "f": {"rep": user.ns_rep_id}})
+    if user is not None and getattr(user, "pm_name", None):
+        out.append({"key": "pm", "label": "My brands", "f": {"pm": user.pm_name}})
+    if out:
+        out.append({"key": "all", "label": "All Macgear", "f": None})
+    return out
+
+
+def _view_as(who: str) -> dict | None:
+    """An admin's "View as" (rep:<id> | pm:<name>) -> a pseudo view, or None."""
+    kind, _, val = (who or "").partition(":")
+    if kind == "rep" and val.lstrip("-").isdigit():
+        return {"key": who, "label": "", "f": {"rep": int(val)}}
+    if kind == "pm" and val.strip():
+        return {"key": who, "label": "", "f": {"pm": val.strip()}}
+    return None
+
+
 @app.get("/", response_class=HTMLResponse)
-def home(request: Request):
+def home(request: Request, view: str = "", m: str = "", who: str = ""):
     """Home: internal sales (sell_in_value capability only — Macgear's sales $
     never reach a vendor), a sell-through snapshot for anyone with a sell-through
-    report, then the report and tool cards."""
+    report, then the report and tool cards.
+    view = am | pm | all: a linked account manager / PM opens on their own sales (user,
+    2026-12-01), remembered in a cookie. m=prev = the sales panel as at the end of last
+    month (for the first days of a month); open orders and sell-through stay current."""
     user = current_user(request)
     caps = _caps(request)
     brands, regions = _scope(request)
+    views = _home_views(user)
+    keys = [v["key"] for v in views]
+    chosen = view if view in keys else request.cookies.get("home_view", "")
+    chosen = chosen if chosen in keys else (keys[0] if keys else "")
+    f = next((v["f"] for v in views if v["key"] == chosen), None)
+    # admins (and local runs with sign-in off) can see the page as any account manager / PM
+    can_view_as = user is None or user.role == "admin"
+    as_view = _view_as(who) if can_view_as and "sell_in_value" in caps else None
+    if as_view:
+        f, chosen = as_view["f"], ""
+    today = sales_today()
+    prev = m == "prev"
+    asof = today.replace(day=1) - timedelta(days=1) if prev else today
     ctx = {"reports": nav_reports(request), "tools": nav_tools(request),
            "first_name": ((user.name or "").split() or [""])[0] if user is not None else "",
            "sales": None, "sales_error": "", "sales_fresh": "", "margin": "margin" in caps,
-           "st": None, "st_week": "", "scoped": brands is not None, "oo": None}
+           "st": None, "st_week": "", "scoped": brands is not None, "oo": None,
+           "views": [{"key": v["key"], "label": v["label"]} for v in views], "view": chosen,
+           "prev": prev, "prev_month": (today.replace(day=1) - timedelta(days=1)).strftime("%B"),
+           "this_month": today.strftime("%B"), "who": who if as_view else "", "view_as": None}
     try:
+        if can_view_as and "sell_in_value" in caps:
+            ctx["view_as"] = _people_choices(None)
+        if f and "sell_in_value" in caps:
+            ctx["scope_label"] = (f"{sales_explorer.names()['rep'].get(f['rep'], 'Account manager')}'s accounts"
+                                  if "rep" in f else f"{f['pm']}'s brands")
         if "sell_in_value" in caps:
-            ctx["sales"] = sales.summary(sales_today(), "margin" in caps)
+            ctx["sales"] = sales.summary(asof, "margin" in caps, f)
             ctx["sales_fresh"] = _sales_fresh()
         allowed = _allowed(request)
         if "items" in allowed or "sell_through" in allowed or "st_table" in allowed:
@@ -637,7 +684,11 @@ def home(request: Request):
                 pass
     except warehouse.WarehouseUnavailable as e:
         ctx["sales_error"] = _warehouse_error(e)
-    return templates.TemplateResponse(request, "home.html", ctx)
+    resp = templates.TemplateResponse(request, "home.html", ctx)
+    if view and view in keys:
+        resp.set_cookie("home_view", view, max_age=365 * 24 * 3600, httponly=True, samesite="lax",
+                        secure=request.url.scheme == "https")
+    return resp
 
 
 def _sales_fresh() -> str:
@@ -2579,10 +2630,41 @@ def _brand_choices(u: User | None) -> tuple[list[str], str]:
     return sorted(set(names) | set(stored)), warn
 
 
+def _people_choices(u: User | None) -> dict:
+    """Account managers and product managers for the user form's "who are they in the sales
+    data" pickers. Pre-selects the exact name match for an unlinked account (a suggestion,
+    saved only with the form)."""
+    out = {"rep_choices": [], "pm_choices": [], "people_warn": "", "sel_rep": None, "sel_pm": None,
+           "rep_guess": False, "pm_guess": False}
+    try:
+        reps, pms = {}, set()
+        for r in perms.REGIONS:
+            o = sales_explorer.options(r, sales_today())
+            for p in o["reps"]:
+                reps[p["id"]] = p["name"]
+            pms |= {p for p in o["pms"] if p and p != sales_explorer.NO_PM and p != "Unmanaged"}
+        out["rep_choices"] = [{"id": i, "name": n} for i, n in sorted(reps.items(), key=lambda x: x[1])]
+        out["pm_choices"] = sorted(pms)
+    except Exception as e:                                   # warehouse or settings DB down
+        out["people_warn"] = f"Account manager / PM lists unavailable ({e})."
+    if u is not None:
+        out["sel_rep"], out["sel_pm"] = u.ns_rep_id, u.pm_name
+        name = (u.name or "").strip().lower()
+        if u.ns_rep_id is None and name:
+            hit = [p["id"] for p in out["rep_choices"] if p["name"].strip().lower() == name]
+            if len(hit) == 1:
+                out["sel_rep"], out["rep_guess"] = hit[0], True
+        if not u.pm_name and name:
+            hit = [p for p in out["pm_choices"] if p.strip().lower() == name]
+            if len(hit) == 1:
+                out["sel_pm"], out["pm_guess"] = hit[0], True
+    return out
+
+
 def _user_form_ctx(u: User | None, notice: str = "", link: str = "",
                    error: str = "", emailed: bool | None = None) -> dict:
     brand_choices, brand_warn = _brand_choices(u)
-    return {"u": u,
+    return {"u": u, **_people_choices(u),
             "roles": perms.ROLES, "role_labels": perms.ROLE_LABELS,
             "report_keys": perms.REPORT_KEYS, "tool_keys": perms.TOOL_KEYS,
             "area_labels": perms.AREA_LABELS, "vendor_areas": perms.VENDOR_AREAS,
@@ -2690,6 +2772,9 @@ async def admin_user_save(request: Request, user_id: int | None = None,
     u.allowed_brands = brands
     u.allowed_regions = regions
     u.company = company if role == "vendor" else ""
+    rep_raw = (form.get("ns_rep_id", "") or "").strip()
+    u.ns_rep_id = int(rep_raw) if rep_raw.isdigit() and role != "vendor" else None
+    u.pm_name = ((form.get("pm_name", "") or "").strip() or None) if role != "vendor" else None
     u.active = active
     db.commit()
     me = current_user(request)

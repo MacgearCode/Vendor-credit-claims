@@ -45,7 +45,10 @@
   .h-card.tool .ic{background:var(--r-card-2);color:var(--r-muted)}
   .h-card b{display:block;font-size:15.5px;margin-bottom:3px}
   .h-card span{font-size:13px;color:var(--r-muted);line-height:1.4}
-  .h-chartmode{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin:0 0 10px;font-size:13px}
+  .h-chartmode{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin:0 0 10px;font-size:13px;flex-wrap:wrap}
+  .h-chartmode .h-grow{flex:1 1 0}
+  .h-chartmode a.r-tab{text-decoration:none}
+  .h-monthlink{text-decoration:none;font-weight:700;cursor:pointer}
   .h-sec-h{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:26px 0 12px;flex-wrap:wrap}
   .h-sec-h h2{margin:0;font-size:19px;font-weight:800;letter-spacing:-.01em}
   @media (max-width:900px){.h-regions,.h-lead{grid-template-columns:1fr}}
@@ -67,7 +70,30 @@
 
 {% if sales %}
 {# ---- internal sales: AU and NZ side by side, never added together ---- #}
-<div class="h-chartmode"><span class="r-muted">Show</span>
+{# whose sales (linked account managers / PMs) and which month (user, 2026-12-01) #}
+<div class="h-chartmode">
+  {% if views %}
+  <div class="r-tabs" aria-label="Whose sales">
+    {% for v in views %}<a class="r-tab" href="?view={{ v.key }}{{ '&m=prev' if prev }}" aria-pressed="{{ 'true' if v.key == view else 'false' }}">{{ v.label }}</a>{% endfor %}
+  </div>
+  {% endif %}
+  {% if scope_label %}<span class="r-chip" style="font-weight:700">{{ scope_label }}</span>{% endif %}
+  {% set keep = ('who=' ~ who|urlencode) if who else ('view=' ~ view) %}
+  {% if prev %}
+  <a class="r-chip h-monthlink" href="?{{ keep }}">Back to {{ this_month }} →</a>
+  <span class="r-muted">Showing {{ prev_month }} as it closed</span>
+  {% else %}
+  <a class="r-chip h-monthlink" href="?{{ keep }}&m=prev" title="The page as at the end of {{ prev_month }}">← {{ prev_month }}</a>
+  {% endif %}
+  {% if view_as and (view_as.rep_choices or view_as.pm_choices) %}
+  <select id="viewAs" class="r-select" aria-label="View as" title="Admins only: see the page as an account manager or product manager sees it">
+    <option value="">View as…</option>
+    <optgroup label="Account managers">{% for p in view_as.rep_choices %}<option value="rep:{{ p.id }}" {{ 'selected' if who == 'rep:' ~ p.id }}>{{ p.name }}</option>{% endfor %}</optgroup>
+    <optgroup label="Product managers">{% for p in view_as.pm_choices %}<option value="pm:{{ p }}" {{ 'selected' if who == 'pm:' ~ p }}>{{ p }}</option>{% endfor %}</optgroup>
+  </select>
+  {% endif %}
+  <span class="h-grow"></span>
+  <span class="r-muted">Show</span>
   <div class="r-tabs" id="chartMode">
     <button class="r-tab" data-m="m" aria-pressed="true">Month</button>
     <button class="r-tab" data-m="q">Quarter</button>
@@ -177,7 +203,17 @@
   g.textContent = g.textContent.replace(/^Welcome/, h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening");
 
   {% if sales %}
-  var S = {{ sales|tojson }}, MARGIN = {{ margin|tojson }};
+  var S = {{ sales|tojson }}, MARGIN = {{ margin|tojson }}, CLOSED = {{ prev|tojson }};
+  var va = document.getElementById("viewAs");
+  if (va) va.addEventListener("change", function () {
+    var q = new URLSearchParams();
+    if (va.value) q.set("who", va.value); else q.set("view", "all");
+    if (CLOSED) q.set("m", "prev");
+    location.href = "/?" + q.toString();
+  });
+  // the countries shown: both, or (My sales) those where the person has sales or a target
+  var REG = ["AU", "NZ"].filter(function (r) { return S.regions[r]; });
+  var ASOF = new Date(S.today + "T00:00:00").toLocaleDateString("en-AU", {day: "numeric", month: "short"});
   var NAMES = {AU: "Australia", NZ: "New Zealand"};
   var col = {acc: RPT.css("--r-accent"), muted: RPT.css("--r-muted"), amb: RPT.css("--r-amber"), pos: RPT.css("--r-pos"),
              warn: RPT.css("--r-warn") || RPT.css("--r-amber"), ink: RPT.css("--r-ink"), track: RPT.css("--r-line-2")};
@@ -189,9 +225,10 @@
   // The month's target dial (user, 2026-11-25): the scale runs to the target, pace or sales,
   // whichever is highest, rounded UP to the next million so going past target shows. Solid fill =
   // sales to date, faded fill = where the weekday pace lands, tick = the target.
-  function target(b, pace, cur, endLbl) {
+  function target(b, pace, cur, endLbl, closed) {
     if (!b.target) return '<div class="h-tgt"><span>No target loaded</span><span></span></div>';
-    var top = Math.max(b.target, b.value, pace || 0), M = 1e6;
+    // a step that fits the size: millions for the company, $100k / $10k for one person's book
+    var top = Math.max(b.target, b.value, pace || 0), M = top >= 1e6 ? 1e6 : top >= 1e5 ? 1e5 : 1e4;
     var max = Math.max(M, Math.ceil(top / M) * M);
     function pt(v, r) {
       var f = Math.max(0, Math.min(1, v / max)), a = Math.PI * (1 - f);
@@ -203,7 +240,7 @@
       return '<path d="M20 100 A80 80 0 0 1 ' + e[0].toFixed(2) + " " + e[1].toFixed(2) + '" fill="none" stroke="' + colr +
         '" stroke-width="16" stroke-linecap="butt"' + (op ? ' opacity="' + op + '"' : "") + "/>";
     }
-    var ahead = (pace != null ? pace : b.value) >= b.target, colr = ahead ? col.pos : col.warn;
+    var ahead = (closed || pace == null ? b.value : pace) >= b.target, colr = ahead ? col.pos : col.warn;
     var t1 = pt(b.target, 66), t2 = pt(b.target, 96), tl = pt(b.target, 112);
     var svg = '<svg viewBox="-34 -16 268 136" role="img" aria-label="' + b.to_target.toFixed(0) + "% of " + RPT.money(b.target, cur) + ' target">' +
       '<path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="' + col.track + '" stroke-width="16"/>' +
@@ -218,9 +255,9 @@
     var left = b.target - b.value;
     return '<div class="h-dial" title="Solid = sales to date · faded = where the weekday pace lands · tick = target">' + svg +
       '<div class="info"><span class="st ' + (ahead ? "ok" : "behind") + '">' +
-      (b.value >= b.target ? "Target reached" : ahead ? "On pace to beat target" : "Behind pace") + "</span><br>" +
+      (b.value >= b.target ? "Target reached" : closed ? "Target missed" : ahead ? "On pace to beat target" : "Behind pace") + "</span><br>" +
       "Target" + (endLbl ? " to " + endLbl : "") + " <b>" + RPT.money(b.target, cur) + "</b> · " +
-      (left > 0 ? RPT.money(left, cur) + " to go" : RPT.money(-left, cur) + " over") + "</div></div>";
+      (left > 0 ? RPT.money(left, cur) + (closed ? " short" : " to go") : RPT.money(-left, cur) + " over") + "</div></div>";
   }
   function mini(label, b, cur) {
     return '<div><div class="l">' + label + '</div><div class="v">' + RPT.money(b.value, cur) + '</div><div class="s">' + growth(b.growth) + " vs LY" +
@@ -231,20 +268,24 @@
   // number, its pills and the dial; the small tiles show the other two periods.
   var MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
   function renderRegions(mode) {
-  document.getElementById("regions").innerHTML = ["AU", "NZ"].map(function (r) {
+  var regionsEl = document.getElementById("regions");
+  if (!REG.length) { regionsEl.innerHTML = '<p class="r-muted">No sales or targets for you yet this financial year.</p>'; return; }
+  regionsEl.innerHTML = REG.map(function (r) {
     var R = S.regions[r], cur = R.currency;
     var M = mode === "q" ? R.qtd : mode === "y" ? R.ytd : R.mtd;
-    var title = mode === "q" ? S.fy + " " + S.fq + " to date" : mode === "y" ? S.fy + " to date" : S.month + " to date";
+    var upto = CLOSED ? " to " + ASOF : " to date";
+    var title = mode === "q" ? S.fy + " " + S.fq + upto : mode === "y" ? S.fy + upto : S.month + (CLOSED ? "" : " to date");
+    var monthDone = CLOSED && mode === "m";
     var endLbl = M.dial_end ? MON[+M.dial_end.slice(5, 7) - 1] : "";
     var dialB = mode === "m" ? M : {value: M.dial_value, target: M.dial_target, to_target: M.dial_pct};
     var icAmt = mode === "m" ? R.intercompany_mtd : M.intercompany;
-    var paceTxt = M.pace == null ? "" : '<span class="r-chip">On pace for <b>&nbsp;' + RPT.money(M.pace, cur) + "</b>" +
+    var paceTxt = M.pace == null || monthDone ? "" : '<span class="r-chip">On pace for <b>&nbsp;' + RPT.money(M.pace, cur) + "</b>" +
       (endLbl ? "&nbsp;by " + endLbl : "") +
       (M.pace_to_target != null ? "&nbsp;· " + M.pace_to_target.toFixed(0) + "% of target" : "") + "</span>";
     var tiles = [];
-    if (mode !== "m") tiles.push(mini(S.month + " to date", R.mtd, cur));
-    if (mode !== "q") tiles.push(mini(S.fq + " to date", R.qtd, cur));
-    if (mode !== "y") tiles.push(mini(S.fy + " to date", R.ytd, cur));
+    if (mode !== "m") tiles.push(mini(S.month + (CLOSED ? "" : " to date"), R.mtd, cur));
+    if (mode !== "q") tiles.push(mini(S.fq + upto, R.qtd, cur));
+    if (mode !== "y") tiles.push(mini(S.fy + upto, R.ytd, cur));
     var NPB = mode === "y" ? R.mtd : R.ytd, npLbl = mode === "y" ? S.month : S.fy;
     return '<section class="r-card h-region">' +
       '<div class="r-card-h" style="margin-bottom:0"><div><p class="r-eyebrow">' + NAMES[r] + " · " + cur + "</p><h2>" + title + "</h2></div>" +
@@ -253,10 +294,10 @@
         (M.np_gl_missing ? ' — this month’s freight and vendor rebates aren’t loaded yet, so they aren’t in it' : '') + '">NP <b>&nbsp;' + M.gp_pct.toFixed(1) + "%" +
         (M.np_gl_missing ? "*" : "") + "</b></span>" : "") + "</div></div>" +
       '<div class="h-top"><div class="h-main"><div class="big">' + RPT.money(M.value, cur, true) + "<small>LY " + RPT.money(M.ly, cur) + "</small></div>" +
-      '<div class="r-meta" style="margin:0 0 10px">' + paceTxt + '<span class="r-chip">Today <b>&nbsp;' + RPT.money(R.today, cur) + "</b></span>" +
+      '<div class="r-meta" style="margin:0 0 10px">' + paceTxt + (CLOSED ? "" : '<span class="r-chip">Today <b>&nbsp;' + RPT.money(R.today, cur) + "</b></span>") +
         (icAmt ? '<span class="r-chip" title="Sales to MacGear NZ on the sales account — not counted as revenue here. Add it to match a NetSuite search that includes intercompany.">Excl. ' +
           RPT.money(icAmt, cur) + " intercompany to NZ</span>" : "") + "</div></div>" +
-      target(dialB, M.pace, cur, endLbl) + "</div>" +
+      target(dialB, M.pace, cur, endLbl, monthDone) + "</div>" +
       '<div class="h-mini">' + tiles.join("") +
         (MARGIN ? '<div><div class="l">' + npLbl + ' net profit</div><div class="v">' + RPT.money(NPB.gp, cur) + '</div><div class="s r-muted">' +
           (NPB.gp_pct == null ? "—" : NPB.gp_pct.toFixed(1) + "% on gross" + (NPB.np_net_pct == null ? "" : " · " + NPB.np_net_pct.toFixed(1) + "% on net")) + "</div></div>"
@@ -272,7 +313,7 @@
     return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
   }
   function drawCharts(mode) {
-    ["AU", "NZ"].forEach(function (r) {
+    REG.forEach(function (r) {
       var R = S.regions[r], cur = R.currency, labels = [], series, n, tipDay;
       function fit(a) { var o = []; for (var i = 0; i < n; i++) o.push(a && i < a.length ? a[i] : null); return o; }
       if (mode === "m" || !R.cum_q) {
@@ -327,7 +368,7 @@
   // ---- leaders ----
   var lead = "customers";
   function leaders() {
-    document.getElementById("leaders").innerHTML = ["AU", "NZ"].map(function (r) {
+    document.getElementById("leaders").innerHTML = REG.map(function (r) {
       var R = S.regions[r], list = (R.top[lead] || []), cur = R.currency, max = list.length ? list[0].value : 1;
       var rows = list.map(function (x, i) {
         var inner = '<span class="n">' + (i + 1) + '</span><span class="nm">' + RPT.esc(x.name) + '</span><span class="val">' + RPT.money(x.value, cur) +
@@ -335,7 +376,7 @@
           '<span class="r-sharebar"><i style="width:' + Math.max(2, x.value / max * 100).toFixed(1) + '%"></i></span>';
         return x.code ? '<a class="h-row" href="' + RPT.itemUrl(x.code, r) + '">' + inner + "</a>" : '<div class="h-row">' + inner + "</div>";
       }).join("");
-      return '<section class="r-card"><p class="r-eyebrow">' + NAMES[r] + " · " + S.month + " to date</p>" +
+      return '<section class="r-card"><p class="r-eyebrow">' + NAMES[r] + " · " + S.month + (CLOSED ? "" : " to date") + "</p>" +
         (rows || '<p class="r-muted">No sales yet this month.</p>') + "</section>";
     }).join("");
   }

@@ -662,7 +662,7 @@ def commit(sid: int, body: CommitIn, request: Request):
     with _db() as conn:
         cid = commit_scenario(conn, sid, body.note, _who(request), body.countries)
         row = conn.execute("SELECT * FROM target_commit WHERE id = %s", (cid,)).fetchone()
-    warehouse.drop(("sales_targets",))      # the home page shows the new targets at once
+    warehouse.drop(("sales_targets", "sx_home_t"))   # the home page shows the new targets at once
     return _commit_meta(row)
 
 
@@ -720,7 +720,7 @@ def set_visibility(body: VisibilityIn, request: Request):
             conn.execute("INSERT INTO site_visibility (target_fy, show_through, updated_by) VALUES (%s, %s, %s) "
                          "ON CONFLICT (target_fy) DO UPDATE SET show_through = EXCLUDED.show_through, "
                          "updated_by = EXCLUDED.updated_by, updated_at = now()", (fy, m, _who(request)))
-    warehouse.drop(("sales_targets",))      # home page and Sales Explorer follow at once
+    warehouse.drop(("sales_targets", "sx_home_t"))   # home page and Sales Explorer follow at once
     return get_visibility(request)
 
 

@@ -202,3 +202,21 @@ def test_account_manager_is_the_customers_current_manager_not_the_invoice_rep(mo
     assert {x["k"][0]: x["v"] for x in r["rows"]} == {"Chris": 110.0, "Jeremy": 50.0}
     r = sx.explore("AU", "ytd", 2027, TODAY, ["retailer"], {"rep": 8}, False)
     assert [x["k"] for x in r["rows"]] == [["Harvey Norman"]] and r["kpis"]["v"] == 50
+
+
+def test_my_sales_summary_follows_the_filter_and_drops_a_crumb_region(monkeypatch):
+    """Home "My sales" (2026-12-01): days, targets and tops come from the explorer's filtered
+    builders; a country with no sales this FY and < $1,000 of target is left out."""
+    from app import sales
+    d = date(2026, 11, 30)
+    days = {"AU": {date(2026, 11, 3): [100.0, 60.0, 2.0, 0.0]}, "NZ": {}}
+    tg = {"AU": {date(2026, 11, 1): 500.0}, "NZ": {date(2026, 11, 1): 61.0}}
+    monkeypatch.setattr(sx, "home_days", lambda r, lo, t, f: days[r])
+    monkeypatch.setattr(sx, "home_targets", lambda r, t, f: tg[r])
+    monkeypatch.setattr(sx, "home_tops", lambda r, lo, t, f: {})
+    monkeypatch.setattr(sales.bp_np, "gl_missing", lambda r, t: False)
+    s = sales.summary(d, True, {"rep": 619})
+    assert list(s["regions"]) == ["AU"]
+    au = s["regions"]["AU"]
+    assert au["mtd"]["value"] == 100 and au["mtd"]["target"] == 500 and au["mtd"]["gp"] == 40
+    assert au["intercompany_mtd"] == 0

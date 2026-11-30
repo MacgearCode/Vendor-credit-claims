@@ -69,6 +69,26 @@
   <label id="companyrow">Vendor company
     <input name="company" type="text" value="{{ u.company if u else '' }}" placeholder="e.g. Anker">
   </label>
+  {# Who they are in the sales data: the home page opens on "My sales" for a linked person #}
+  <label class="staffonly">Account manager (NetSuite)
+    <select name="ns_rep_id">
+      <option value="">— not an account manager —</option>
+      {% for p in rep_choices %}
+      <option value="{{ p.id }}" {{ 'selected' if sel_rep == p.id }}>{{ p.name }}</option>
+      {% endfor %}
+    </select>
+    {% if rep_guess %}<small class="muted">Suggested from the name — saved when you save.</small>{% endif %}
+  </label>
+  <label class="staffonly">Product manager
+    <select name="pm_name">
+      <option value="">— not a product manager —</option>
+      {% for p in pm_choices %}
+      <option value="{{ p }}" {{ 'selected' if sel_pm == p }}>{{ p }}</option>
+      {% endfor %}
+    </select>
+    {% if pm_guess %}<small class="muted">Suggested from the name — saved when you save.</small>{% endif %}
+  </label>
+  {% if people_warn %}<p class="muted wide">{{ people_warn }}</p>{% endif %}
 
   <fieldset class="split-group wide" id="areabox">
     <legend>Reports this person can open</legend>
@@ -248,6 +268,7 @@
     });
     show('adminnote', admin);
     show('companyrow', vendor);
+    document.querySelectorAll('.staffonly').forEach(function(el){ el.style.display = vendor ? 'none' : ''; });
     show('vendortoolnote', vendor);
     show('brandhint-staff', !vendor);
     show('brandhint-vendor', vendor);

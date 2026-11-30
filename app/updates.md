@@ -34,6 +34,11 @@ Add an entry with every commit people would notice. Everything above the first
 - Brand Profitability's PM filter now lists each senior PM's team, e.g. "Rachel Harris (team)": their own brands plus those of the PMs who report to them, with the team total. Picking one PM still shows just that PM's brands.
 - Teams follow the month: someone who joined a team in September counts in it from September on.
 
+## 2026-12-01 | Home page: your own sales, and last month at a click | sales | feature
+- If you're an account manager or a product manager, the home page now opens on your own sales: "My accounts" (the retailers and brands you manage, as in Sales Explorer) or "My brands" (the brands you manage). Your targets, the charts and Who's driving follow. Switch to "All Macgear" any time; the page remembers your choice.
+- A "← November" button shows the page as last month closed: the finished month against its target, and the quarter and year to its last day. Handy in the first days of a month. "Back to December" returns.
+- The target dial's scale now fits the size of the figures.
+
 ## 2026-11-27 | Home switch changes the whole card; Sales Explorer opens future months | sales
 - The Month / Quarter / Year switch on the home page now changes the main number, its pills and the target dial as well as the chart. In Quarter or Year view the dial measures against the whole period's target, and the small tiles show the other two periods. Where targets are only released to a month (e.g. to December), the year's dial, pace and target run to that month.
 - Sales Explorer: months and quarters that haven't started (e.g. December) can now be selected. They show last year's sales and the targets, by whatever rows you've built.

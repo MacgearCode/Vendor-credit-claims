@@ -202,6 +202,11 @@ class User(Base):
     last_login_ip: Mapped[str | None] = mapped_column(String, nullable=True)
     login_count: Mapped[int] = mapped_column(Integer, default=0)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)   # last page opened
+    # Who this person is in the sales data (user, 2026-12-01: admin sets it), for the home
+    # page's "My sales": a NetSuite employee id as an account manager (dim_salesrep.rep_id)
+    # and/or a product manager's name as Brand Profitability holds it. NULL = not linked.
+    ns_rep_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pm_name: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 class AuthEvent(Base):

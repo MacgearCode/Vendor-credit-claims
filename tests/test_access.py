@@ -270,7 +270,7 @@ def home_spy(monkeypatch):
     calls = []
     fake = {"today": "2026-10-15", "fy": "FY27", "fq": "Q3", "month": "October", "fy_start": "2026-04-01",
             "fq_start": "2026-10-01", "has_targets": False, "weekdays": {"done": 11, "all": 22}, "regions": {}}
-    monkeypatch.setattr(main.sales, "summary", lambda today, margin: calls.append(margin) or dict(fake))
+    monkeypatch.setattr(main.sales, "summary", lambda today, margin, f=None: calls.append(margin) or dict(fake))
     monkeypatch.setattr(main.items, "leaderboard_for", lambda b, r: {"weeks": [], "items": []})
     monkeypatch.setattr(main.warehouse, "query", lambda *a, **k: [[None]])
     monkeypatch.setattr(main.receipts, "status", lambda b, r, t: None)
@@ -340,3 +340,95 @@ def test_deployment_refuses_to_start_without_a_secret_or_any_way_to_sign_in():
     assert len(p("https://reporting.example", "", "shared", True)) == 1      # no APP_SECRET
     assert len(p("https://reporting.example", "s3cret", "", False)) == 1     # auth would be off
     assert len(p("https://reporting.example", "", "", False)) == 2
+
+
+# ---- home page: "My sales" and the previous month (user, 2026-12-01) ---------------------
+@pytest.fixture()
+def home_calls(monkeypatch):
+    calls = []
+    fake = {"today": "2026-12-01", "fy": "FY27", "fq": "Q3", "month": "December", "fy_start": "2026-04-01",
+            "fq_start": "2026-10-01", "has_targets": False, "weekdays": {"done": 1, "all": 23}, "regions": {}}
+    monkeypatch.setattr(main.sales, "summary", lambda today, margin, f=None: calls.append((today, f)) or dict(fake))
+    monkeypatch.setattr(main.items, "leaderboard_for", lambda b, r: {"weeks": [], "items": []})
+    monkeypatch.setattr(main.warehouse, "query", lambda *a, **k: [[None]])
+    monkeypatch.setattr(main.receipts, "status", lambda b, r, t: None)
+    monkeypatch.setattr(main.sales_explorer, "names", lambda: {"rep": {619: "Deborah Clucas"}})
+    monkeypatch.setattr(main, "sales_today", lambda: __import__("datetime").date(2026, 12, 1))
+    return calls
+
+
+def _link(uid, rep=None, pm=None):
+    db = SessionLocal()
+    u = db.get(User, uid)
+    u.ns_rep_id, u.pm_name = rep, pm
+    db.commit()
+    db.close()
+
+
+def test_linked_user_opens_on_their_own_sales_and_can_switch(client, home_calls):
+    make_user("admin", email="boss@example.com")
+    s = make_user("user", areas=["items", "sell_in", "sell_in_value"])
+    _link(s, rep=619, pm="Dale Farnham")
+    login_as(client, s)
+    html = client.get("/").text
+    assert home_calls[-1][1] == {"rep": 619}                       # accounts first
+    assert "My accounts" in html and "My brands" in html and "All Macgear" in html
+    client.get("/?view=pm")
+    assert home_calls[-1][1] == {"pm": "Dale Farnham"}
+    client.get("/")                                                # remembered (cookie)
+    assert home_calls[-1][1] == {"pm": "Dale Farnham"}
+    client.get("/?view=all")
+    assert home_calls[-1][1] is None
+
+
+def test_unlinked_user_sees_everything_without_a_switch(client, home_calls):
+    make_user("admin", email="boss@example.com")
+    s = make_user("user", areas=["items", "sell_in", "sell_in_value"])
+    login_as(client, s)
+    html = client.get("/?view=am").text
+    assert home_calls[-1][1] is None and "My accounts" not in html
+
+
+def test_previous_month_is_the_page_as_at_its_last_day(client, home_calls):
+    from datetime import date
+    make_user("admin", email="boss@example.com")
+    s = make_user("user", areas=["items", "sell_in", "sell_in_value"])
+    login_as(client, s)
+    html = client.get("/?m=prev").text
+    assert home_calls[-1][0] == date(2026, 11, 30) and "Back to December" in html
+    assert "← November" in client.get("/").text and home_calls[-1][0] == date(2026, 12, 1)
+
+
+def test_view_as_is_for_admins_only(client, home_calls):
+    a = make_user("admin", email="boss@example.com")
+    s = make_user("user", areas=["items", "sell_in", "sell_in_value"])
+    login_as(client, s)
+    client.get("/?who=rep:619")
+    assert home_calls[-1][1] is None                               # ignored for staff
+    login_as(client, a)
+    client.get("/?who=rep:619")
+    assert home_calls[-1][1] == {"rep": 619}
+    client.get("/?who=pm:Rachel Harris")
+    assert home_calls[-1][1] == {"pm": "Rachel Harris"}
+
+
+def test_admin_links_an_account_and_a_vendor_cannot_be_linked(client, monkeypatch):
+    monkeypatch.setattr(main, "_people_choices", lambda u: {"rep_choices": [], "pm_choices": [], "people_warn": "",
+                                                           "sel_rep": None, "sel_pm": None,
+                                                           "rep_guess": False, "pm_guess": False})
+    a = make_user("admin", email="boss@example.com")
+    s = make_user("user", email="deb@example.com")
+    login_as(client, a)
+    client.post(f"/admin/users/{s}", data={"email": "deb@example.com", "name": "Deb", "role": "user",
+                                            "active": "on", "regions": ["AU", "NZ"],
+                                            "ns_rep_id": "619", "pm_name": "Dale Farnham"})
+    db = SessionLocal()
+    u = db.get(User, s)
+    assert (u.ns_rep_id, u.pm_name) == (619, "Dale Farnham")
+    db.close()
+    client.post(f"/admin/users/{s}", data={"email": "deb@example.com", "name": "Deb", "role": "vendor",
+                                            "active": "on", "ns_rep_id": "619", "pm_name": "Dale Farnham"})
+    db = SessionLocal()
+    u = db.get(User, s)
+    assert (u.ns_rep_id, u.pm_name) == (None, None)
+    db.close()

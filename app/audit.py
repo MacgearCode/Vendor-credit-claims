@@ -139,6 +139,8 @@ def snapshot(u: User, perms) -> dict:
         "Extra data": ", ".join(sorted(perms.effective_caps(u))) or "none",
         "Brands": "all" if perms.effective_brands(u) is None else (", ".join(perms.effective_brands(u)) or "none"),
         "Regions": ", ".join(perms.effective_regions(u)),
+        "Account manager id": str(u.ns_rep_id) if getattr(u, "ns_rep_id", None) else "",
+        "Product manager": getattr(u, "pm_name", None) or "",
     }
 
 

@@ -169,6 +169,19 @@ rule as the other report pages — dark unless the viewer chose light in the sid
 menu; colours are CSS variables (`[data-theme="dark"]` block), the SVG charts
 read them at draw time and redraw when the theme flips (MutationObserver).
 
+**Home page — "My sales" and the previous month (2026-12-01, user).** `users.ns_rep_id` (NetSuite
+rep id) / `users.pm_name` are set by an admin on /admin/users (pickers; an exact name match is only
+pre-selected). A linked person opens on My accounts (`{"rep": id}`) and/or My brands (`{"pm": name}`,
+own brands only, not the team - user's choice) or All Macgear; `?view=am|pm|all`, remembered in the
+`home_view` cookie. `sales.summary(today, margin, f)` then takes days / targets / Who's driving from
+`sales_explorer.home_days / home_targets / home_tops` - the explorer's own rep / PM filter over one
+shared day x customer x brand cube per region (`sx_home`, last FY start -> today, deductions +
+category split), so the home page and Sales Explorer agree (checked: Deborah AU Nov 400,503 / target
+381,983; Rachel Harris AU 1,325,161 / 1,119,709, NZ 488,534 / 580,957). Unallocated freight and
+intercompany belong to nobody. A region with no FY sales and < $1,000 target is hidden. `?m=prev` =
+the panel as at last month's last day (finished month: no pace / Today pills, "Target missed"). Admins
+(and sign-in-off local runs) get "View as..." (`?who=rep:<id>|pm:<name>`), never remembered.
+
 **Home page** (`app/sales.py`, `templates/home.html`, built 2026-10-15). For users
 with `sell_in_value` (never vendors — the route doesn't even build it): AU and NZ
 side by side, never summed — month-to-date revenue vs the same dates last year,
@@ -245,7 +258,16 @@ area AND `sell_in_value` (route-checked; not listed in menus without it); never 
   sales — user's choice over freezing it). Verified locally 2026-11-24: TGG EUFY FY27 YTD Chris 2,322,081 /
   Mike 1,247,623 = the warehouse by category; AU total unchanged (106,612,537). FY27 targets reconciliation
   decisions (user, 2026-11-24): PMs follow the site, not PBI_TARGETS.xlsx; Amazon VC AU = Mike Bihary
-  (NetSuite already); NZ account managers stay per NetSuite (no NZ Portfolios rows). FY27 targets LOADED to the
+  (NetSuite already); NZ account managers stay per NetSuite (no NZ Portfolios rows).
+  **OPEN (2026-11-27, user will come back to it):** Deborah Clucas AU FY27 Q3 target = 597,796 in
+  PBI_TARGETS.xlsx but 819,955 on the site (+222,159). Same committed cells; only the owner differs. The site
+  follows NetSuite's rep, which is Deborah for retailers the file gives to others: JB HiFi Commercial
+  104,084 (file Chris/Mike), Computers Now 47,144 (Kristy Bowes), Digidirect 24,568 + WINC 1,101 (Jeremy
+  Sedley), file "Customer Service" accounts 57,695 (ASI Solution, The Brainary, Sphero Website, Pakronics,
+  Solutions IT, Education Advantage, Queensland Computers), TK Maxx 9,752 (file "CHECK"); less Scorptec
+  21,864 + Ethan Group 321 (file Deborah, NetSuite Customer Service). Explorer confirms 819,955 (rep 619).
+  Decision pending: keep NetSuite, or add AU Portfolios retailer rows to follow the file (or fix the reps in
+  NetSuite). Scripts: scratchpad `tg_recon.py` + `deb2.py`. FY27 targets LOADED to the
   cluster 2026-11-24: local commit 2 copied as cluster `targets.target_commit` id 1 (5,279 cells, identical
   to the cent: AU 120,854,795.52, NZ 41,085,533.21); scenarios were not copied (none on the cluster). PM teams (user
   2026-11-24): David ← Prasanna (Oct 2026), Rachel ← Jeffrey, Mia (assumed Apr 2026), Dale ← Charles,

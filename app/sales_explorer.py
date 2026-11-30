@@ -276,12 +276,16 @@ def _split(region: str, rows: list, kcol: str, extra_where: str, prm: dict, hist
             group by 1, 2, 3, 4""", {"rk": rk, "c": custs, **params})
         return [(k, c, b, portfolio.category_id(cat), v, x, q) for k, c, b, cat, v, x, q in got if (c, b) in pairs]
     if history:
+        # extra_where / prm bound the history too (the home page's cube, 2026-12-01; the
+        # monthly summary passes none): the cache key carries them and the key column
         t = date.today()
         lm = (t.replace(day=1) - timedelta(days=1)).replace(day=1)
         cut = lm.year * 10000 + lm.month * 100 + 1          # first day of last month, as a date_key
-        old = warehouse.cached(("sx_split", region, tuple(sorted(pairs)), cut),
-                               lambda: read("and s.date_key < %(cut)s", {"cut": cut}), ttl=24 * 60 * 60)
-        fine = old + read("and s.date_key >= %(cut)s", {"cut": cut})
+        old = warehouse.cached(("sx_split", region, tuple(sorted(pairs)), cut, kcol, extra_where,
+                                tuple(sorted(prm.items()))),
+                               lambda: read(f"and s.date_key < %(cut)s {extra_where}", {"cut": cut, **prm}),
+                               ttl=24 * 60 * 60)
+        fine = old + read(f"and s.date_key >= %(cut)s {extra_where}", {"cut": cut, **prm})
     else:
         fine = read(extra_where, prm)
     return portfolio.split_rows(rows, pairs, fine)
@@ -805,6 +809,132 @@ def options(region: str, today: date) -> dict:
                 "teams": sorted(pm_teams(today)),
                 "fys": list(range(2023, sales.fy_start(today).year + 2))}
     return warehouse.cached(("sx_opts", region, today), build, ttl=MONTHLY_TTL)
+
+
+# ---- the home page's "My sales" (user, 2026-12-01) -----------------------------------
+# A signed-in account manager / product manager (linked on /admin/users) sees the home sales
+# panel for their own sales: the same rules as this explorer's rep / PM filters (Portfolios
+# rows, then NetSuite; a brand's PM in force), so the two pages agree. One day x customer x
+# brand cube per region, shared by everyone, is filtered per person in Python.
+def _home_cube(region: str, lo: date, today: date) -> Cube:
+    """Day x customer x brand (x item category for Portfolios category rows) from lo to today,
+    with the net-profit deductions - like _daily, over the span the home page draws."""
+    prm = {"rk": warehouse.region_key(region), "lo": _key(lo), "hi": _key(today)}
+    rows = warehouse.query_summary("agg_sales_day", """
+        select s.date_key, s.customer_id, s.brand_id, null::int,
+               sum(s.net_sales), sum(s.net_sales_est_cost), sum(s.net_sales_qty)
+        from reporting.agg_sales_day s
+        where s.region_key = %(rk)s and s.n_net > 0 and s.date_key between %(lo)s and %(hi)s
+        group by 1, 2, 3 order by 1""", """
+        select s.date_key, s.customer_id, s.brand_id, null::int,
+               sum(s.net_sales), sum(s.net_sales_est_cost), sum(s.net_sales_qty)
+        from reporting.fact_sales_line s
+        where s.region_key = %(rk)s and s.net_sales is not null and s.date_key between %(lo)s and %(hi)s
+        group by 1, 2, 3 order by 1""", prm)
+    return Cube(_split(region, bp_np.adjust_cube_rows(region, rows, monthly=False), "s.date_key",
+                       "and s.date_key between %(lo)s and %(hi)s", {"lo": prm["lo"], "hi": prm["hi"]},
+                       history=True))
+
+
+def _fkey(f: dict) -> tuple:
+    return tuple(sorted((k, v) for k, v in f.items() if v not in (None, "")))
+
+
+def home_days(region: str, lo: date, today: date, f: dict) -> dict:
+    """{date: [revenue, cost, units, rebates]} of the rows filter f passes - the shape
+    sales.daily() gives the home page. Rows with no customer or brand (unallocated freight /
+    vendor rebates) belong to nobody, so they're in no one's figures."""
+    def build():
+        nm = with_pms(names(), region, f, today)
+        cube = warehouse.cached(("sx_home", region, lo, today), lambda: _home_cube(region, lo, today),
+                                ttl=DAILY_TTL)
+        out: dict = {}
+        for i in range(len(cube)):
+            if not _filter_ok(f, cube.c[i], cube.b[i], cube.r[i], nm):
+                continue
+            k = cube.k[i]
+            d = date(k // 10000, k // 100 % 100, k % 100)
+            cell = out.get(d)
+            if cell is None:
+                cell = out[d] = [0.0, 0.0, 0.0, 0.0]
+            cell[0] += cube.v[i]; cell[1] += cube.x[i]; cell[2] += cube.q[i]; cell[3] += cube.n[i]
+        return out
+    return warehouse.cached(("sx_home_f", region, lo, today, _fkey(f)), build, ttl=DAILY_TTL)
+
+
+def home_targets(region: str, today: date, f: dict) -> dict:
+    """{month_start: target} for the financial year of `today`, for filter f (the explorer's
+    targets(): retailer x brand lines given to their account manager / the brand's PM)."""
+    def build():
+        nm = with_pms(names(), region, f, today)
+        ams, mix = retailer_ams(region, today), category_mix(region, today)
+        fy0, out = sales.fy_start(today), {}
+        for i in range(12):
+            y, mo = fy0.year + (fy0.month - 1 + i) // 12, (fy0.month - 1 + i) % 12 + 1
+            t = targets(region, date(y, mo, 1), _month_end(y, mo), [], f, nm, ams, mix)
+            if t and t[0]:
+                out[date(y, mo, 1)] = float(t[0])
+        return out
+    return warehouse.cached(("sx_home_t", region, today, _fkey(f)), build, ttl=DAILY_TTL)
+
+
+def _home_items(region: str, lo: date, hi: date) -> list:
+    """Item x customer x brand x item category lines for [lo, hi] with net-profit deductions:
+    (code, label, customer, brand, category_id, revenue, cost)."""
+    rows = warehouse.query("""
+        select s.item_key, s.customer_id, s.brand_id, i.category, i.macgear_code,
+               i.macgear_code || ' — ' || coalesce(i.description, ''),
+               sum(s.net_sales), sum(s.net_sales_est_cost)
+        from reporting.fact_sales_line s
+        join reporting.dim_item i on i.item_key = s.item_key
+        where s.region_key = %(rk)s and s.date_key between %(lo)s and %(hi)s and s.net_sales is not null
+        group by 1, 2, 3, 4, 5, 6""", {"rk": warehouse.region_key(region), "lo": _key(lo), "hi": _key(hi)})
+    ded = bp_np.deductions(region, _key(lo), _key(hi), lambda k, c, b, i: (c, b, i))
+    return [(code, label, c, b, portfolio.category_id(cat), float(v or 0),
+             float(x or 0) + ded.get((c, b, ik), (0.0, 0.0))[0])
+            for ik, c, b, cat, code, label, v, x in rows]
+
+
+def home_tops(region: str, lo: date, today: date, f: dict) -> dict:
+    """Who's driving the month, for filter f: the top customers, brands, account managers and
+    items as sales.tops() gives them ({name, value, gp[, code]}, top 8)."""
+    def build():
+        nm = with_pms(names(), region, f, today)
+        cube = warehouse.cached(("sx_home", region, sales.last_year(sales.fy_start(today)), today),
+                                lambda: _home_cube(region, sales.last_year(sales.fy_start(today)), today),
+                                ttl=DAILY_TTL)
+        acc = {"customers": {}, "brands": {}, "reps": {}, "items": {}}
+
+        def add(kind, name, v, x, code=None):
+            cell = acc[kind].get(name)
+            if cell is None:
+                cell = acc[kind][name] = [0.0, 0.0, code]
+            cell[0] += v; cell[1] += x
+        k = cube.k
+        for i in range(bisect_left(k, _key(lo)), bisect_right(k, _key(today))):
+            c, b, r = cube.c[i], cube.b[i], cube.r[i]
+            if not _filter_ok(f, c, b, r, nm):
+                continue
+            v, x = cube.v[i], cube.x[i]
+            add("customers", nm["cust"].get(c, (None, "Other"))[1], v, x)
+            add("brands", nm["brand"].get(b) or "Other", v, x)
+            add("reps", nm["rep"].get(_am(c, b, nm, r)) or "No account manager", v, x)
+        lines = warehouse.cached(("sx_home_items", region, lo, today), lambda: _home_items(region, lo, today),
+                                 ttl=DAILY_TTL)
+        for code, label, c, b, cat, v, x in lines:
+            if _filter_ok(f, c, b, cat, nm):
+                add("items", label, v, x, code)
+        out = {}
+        for kind, cells in acc.items():
+            rows = []
+            for name, (v, x, code) in cells.items():
+                row = {"name": name, "value": round(v), "gp": round(v - x)}
+                if kind == "items":
+                    row["code"] = code
+                rows.append(row)
+            out[kind] = sorted(rows, key=lambda r: -r["value"])[:8]
+        return out
+    return warehouse.cached(("sx_home_top", region, lo, today, _fkey(f)), build, ttl=DAILY_TTL)
 
 
 # ---- Excel ----------------------------------------------------------------------------

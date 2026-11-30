@@ -226,7 +226,7 @@ def data_version():
 
 # Everything built from NetSuite sales or stock: rebuilt as soon as a new load lands.
 SALES_CACHE_PREFIXES = ("sales_daily", "sales_tops", "sales_fresh", "sales_ic",
-                        "sx_day", "sx_month", "sx_mix", "sx_items", "sx_opts", "sx_ram", "item", "st_weekly",
+                        "sx_day", "sx_month", "sx_home", "sx_mix", "sx_items", "sx_opts", "sx_ram", "item", "st_weekly",
                         "targets_actuals", "targets_years", "bp_lines")
 
 
@@ -317,25 +317,40 @@ def _block(days: dict, a: date, b: date, tgt: float | None, margin: bool) -> dic
     return out
 
 
-def summary(today: date, margin: bool) -> dict:
-    """Everything the home page's sales panel draws."""
+def summary(today: date, margin: bool, f: dict | None = None) -> dict:
+    """Everything the home page's sales panel draws. `today` may be a past date (the
+    previous-month view passes the month's last day). f = a Sales Explorer filter
+    ({"rep": id} or {"pm": name}) for one person's own sales (user, 2026-12-01); the
+    figures, targets and Who's driving then follow that filter, and a region where they
+    have no sales or target this year is left out."""
     fy0 = fy_start(today)
-    days = warehouse.cached(("sales_daily", fy0), lambda: daily(last_year(fy0)), ttl=SALES_TTL)
     m0, q0 = today.replace(day=1), fq_start(today)
     month_days = calendar.monthrange(today.year, today.month)[1]
     m_end = today.replace(day=month_days)
-    tg = warehouse.cached(("sales_targets",), targets)
-    top = warehouse.cached(("sales_tops", m0, today), lambda: tops(m0, today), ttl=SALES_TTL)
-    ic = warehouse.cached(("sales_ic", m0, today), lambda: intercompany(m0, today), ttl=SALES_TTL)
-    ic_q = warehouse.cached(("sales_ic", q0, today), lambda: intercompany(q0, today), ttl=SALES_TTL)
-    ic_y = warehouse.cached(("sales_ic", fy0, today), lambda: intercompany(fy0, today), ttl=SALES_TTL)
+    if f:
+        from . import sales_explorer as sx                # sales_explorer imports this module
+        days = {r: sx.home_days(r, last_year(fy0), today, f) for r in REGIONS}
+        tg = {r: sx.home_targets(r, today, f) for r in REGIONS}
+        top = {r: sx.home_tops(r, m0, today, f) for r in REGIONS}
+        ic = ic_q = ic_y = {}                 # intercompany belongs to no account manager or PM
+    else:
+        days = warehouse.cached(("sales_daily", fy0), lambda: daily(last_year(fy0)), ttl=SALES_TTL)
+        tg = warehouse.cached(("sales_targets",), targets)
+        top = warehouse.cached(("sales_tops", m0, today), lambda: tops(m0, today), ttl=SALES_TTL)
+        ic = warehouse.cached(("sales_ic", m0, today), lambda: intercompany(m0, today), ttl=SALES_TTL)
+        ic_q = warehouse.cached(("sales_ic", q0, today), lambda: intercompany(q0, today), ttl=SALES_TTL)
+        ic_y = warehouse.cached(("sales_ic", fy0, today), lambda: intercompany(fy0, today), ttl=SALES_TTL)
 
     out = {"today": today.isoformat(), "fy": fy_label(today), "fq": fq_label(today),
            "month": today.strftime("%B"), "fy_start": fy0.isoformat(),
-           "fq_start": q0.isoformat(), "has_targets": bool(tg), "regions": {}}
+           "fq_start": q0.isoformat(), "has_targets": any(tg.values()) if f else bool(tg), "regions": {}}
     wd_done, wd_all = weekdays(m0, today), weekdays(m0, m_end)
     for r in REGIONS:
         d = days.get(r, {})
+        # a country where they sold nothing this year and hold only crumbs of target (Deborah
+        # Clucas: NZ$156 of JB HiFi Commercial NZ lines) isn't theirs to watch
+        if f and sum(tg.get(r, {}).values()) < 1000 and not any(v[0] for k, v in d.items() if k >= fy0):
+            continue
         t = tg.get(r, {})
         month_t = t.get(m0)
         q_t = sum(v for k, v in t.items() if q0 <= k <= today) or None
