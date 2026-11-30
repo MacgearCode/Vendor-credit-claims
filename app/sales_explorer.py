@@ -130,7 +130,11 @@ def pm_by_brand_name(region: str, today: date | None = None) -> dict:
             b = portfolio.calc.norm_brand(r["brand"])
             if b not in best or key > best[b][0]:
                 best[b] = (key, r["pm"])
-        return {b: v[1] for b, v in best.items()}
+        out = {b: v[1] for b, v in best.items()}
+        for child, parent in portfolio.calc.BRAND_PARENT.items():   # MOVA - Automax / Dreame -> MOVA
+            if child not in out and parent in out:
+                out[child] = out[parent]
+        return out
     return warehouse.cached(("bp_np_sxpm", region, m0), build, ttl=10 * 60)
 
 

@@ -173,8 +173,12 @@ def posted_label(g: dict) -> str:
     return f"{g['document_number'] or 'a NetSuite line'} {g['amount']:,.2f} ({g['account'].split(':')[-1].strip()})"
 
 
-def gl_lines(conn, region: str, fy: int) -> tuple[list[dict], dict]:
-    """(lines in force, {month: source}) — per month the NetSuite extract wins over local lines."""
+def gl_lines(conn, region: str, fy: int, include_posted: bool = False) -> tuple[list[dict], dict]:
+    """(lines in force, {month: source}) — per month the NetSuite extract wins over local lines.
+    A manual adjustment that NetSuite has since posted (posted_matches) is left out, so the entry
+    counts once, as NetSuite has it (user, 2026-11-30: NZ Oct EUFY −131,510.18 / Anker −20,218.29
+    were counted twice, +NZ$151.7k). include_posted=True keeps those rows, flagged not_counted, for
+    the drill-down, which shows them so they can be deleted in settings."""
     first, last = calc.fy_months(fy)[0], calc.fy_months(fy)[-1]
     ns = _netsuite_gl(region, fy, _mapped(conn, region))
     ns_months = {g["month"] for g in ns}
@@ -196,10 +200,13 @@ def gl_lines(conn, region: str, fy: int) -> tuple[list[dict], dict]:
                                (region, first, last)).fetchall()
     posted = posted_matches(adjustments, ns)
     for r in adjustments:
+        hits = posted.get(r["id"], [])
+        if hits and not include_posted:
+            continue
         lines.append({"month": r["month"], "brand": r["brand"], "kind": r["kind"],
                       "amount": float(r["amount"]), "document_number": "", "memo": r["memo"],
                       "vendor": "", "account": "", "source": "manual",
-                      "posted_as": "; ".join(posted_label(g) for g in posted.get(r["id"], []))})
+                      "posted_as": "; ".join(posted_label(g) for g in hits), "not_counted": bool(hits)})
     return lines, source
 
 
@@ -352,7 +359,7 @@ def settings_view(region: str) -> dict:
 
 def gl_detail(region: str, fy: int, months: list[date], brand: str) -> list[dict]:
     with db.connect() as conn:
-        gl, _ = gl_lines(conn, region, fy)
+        gl, _ = gl_lines(conn, region, fy, include_posted=True)
     b = calc.norm_brand(brand)
     return sorted([g for g in gl if g["month"] in set(months) and calc.norm_brand(g["brand"]) == b],
                   key=lambda g: (g["month"], g["kind"], -abs(g["amount"])))

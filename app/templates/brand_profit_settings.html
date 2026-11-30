@@ -242,8 +242,8 @@
   {% set adj = view.adjustments %}
   {% if view.posted %}
   <div class="banner error" style="margin-top:.8rem">⚠ {{ view.posted|length }} manual adjustment{{ 's look' if view.posted|length > 1 else ' looks' }}
-    already posted in NetSuite (same month, brand and type, amount within $10 or 0.1%), so {{ 'they count' if view.posted|length > 1 else 'it counts' }}
-    twice in the report. If it's the same entry, delete the manual row — marked ⚠ below.</div>
+    already posted in NetSuite (same month, brand and type, amount within $10 or 0.1%). The report counts only the
+    NetSuite line, so {{ 'they are' if view.posted|length > 1 else 'it is' }} left out. If it's the same entry, delete the manual row — marked ⚠ below.</div>
   {% endif %}
   <table class="grid bp-tbl" style="margin-top:.8rem">
     <thead><tr><th>Month</th><th>Brand</th><th>Type</th><th class="num">Amount</th><th>Memo</th><th>Changed</th><th></th></tr></thead>

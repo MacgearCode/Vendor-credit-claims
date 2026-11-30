@@ -23,7 +23,7 @@ def rule(kind, pct, vf=A, vt=None, cid=None, brand="", cat=""):
             "pct": pct, "valid_from": vf, "valid_to": vt}
 
 
-RATES = calc.Rates([
+RATES_RULES = [
     rule("base", 0.19, cid=JB),
     rule("base", 0.17, cid=HN),
     rule("brand", -0.10, cid=JB, brand="MOVA"),
@@ -35,7 +35,8 @@ RATES = calc.Rates([
     rule("base", 0.08, vt=date(2026, 8, 1), cid=2469),
     rule("base", 0.03, vf=date(2026, 9, 1), cid=2469),
     rule("gp_target", 0.13, brand="MOVA"),
-], [{"brand": "MOVA", "pm": "Jeffrey Zhu", "valid_from": A, "valid_to": None}])
+]
+RATES = calc.Rates(RATES_RULES, [{"brand": "MOVA", "pm": "Jeffrey Zhu", "valid_from": A, "valid_to": None}])
 
 
 # ---- the CYA formulas ------------------------------------------------------------------
@@ -97,6 +98,22 @@ def test_unassigned_brand_goes_to_no_pm():
 
 # ---- the GL upload parser --------------------------------------------------------------
 ACCTS = {"51080 VENDOR REBATES": "vr", "68020 FREIGHT INCOMING": "freight"}
+
+
+
+def test_mova_split_brands_take_movas_settings_unless_they_have_their_own():
+    """NetSuite split MOVA into "MOVA - Automax" / "MOVA - Dreame" (found 2026-11-30); the settings
+    are all on MOVA. A rule on the new name itself wins."""
+    r = calc.Rates(RATES_RULES + [rule("gp_target", 0.20, brand="MOVA - Dreame")],
+                   [{"brand": "MOVA", "pm": "Jeffrey Zhu", "valid_from": A, "valid_to": None},
+                    {"brand": "MOVA - Dreame", "pm": "Someone Else", "valid_from": O, "valid_to": None}])
+    for b in ("MOVA - Automax", "mova - dreame"):
+        assert r.rebate_pct(J, JB, None, b, "") == pytest.approx(0.09)     # JB 19% + MOVA −10%
+    assert r.pm(J, "MOVA - Automax") == r.pm(J, "MOVA - Dreame") == "Jeffrey Zhu"
+    assert r.pm(O, "MOVA - Dreame") == "Someone Else" and r.pm(O, "MOVA - Automax") == "Jeffrey Zhu"
+    assert r.gp_target(J, "MOVA - Automax") == pytest.approx(0.13)
+    assert r.gp_target(J, "MOVA - Dreame") == pytest.approx(0.20)
+    assert r.pm(J, "EUFY") == calc.NO_PM            # no fallback for other brands
 
 
 def test_parse_saved_search_csv():
@@ -429,6 +446,25 @@ def test_manual_adjustments_add_on_top_of_whichever_gl_source(conn, monkeypatch)
     gl, src = data.gl_lines(conn, "NZ", 2027)     # the feed replaces the upload for October, not the adjustment
     assert sorted((g["source"], g["amount"]) for g in gl) == [("manual", -131510.18), ("netsuite", 2541.0)]
     assert src[O] == "netsuite"
+
+
+
+@needs_db
+def test_a_manual_adjustment_netsuite_has_posted_counts_once(conn, monkeypatch):
+    """NZ Oct 2026 (found 2026-11-30): EUMG041126NZ −131,510.19 posted the EUFY accrual the manual
+    row −131,510.18 already held, and both were counted. NetSuite's line is the one counted; the
+    drill-down still lists the manual row, struck out, so it can be deleted."""
+    from app.brand_profit import data
+    settings.add_adjustment(conn, _adj(), "a@x")
+    settings.add_adjustment(conn, _adj(amount="-39,495.02", memo="price variance"), "a@x")
+    feed = [{"month": O, "brand": "EUFY", "kind": "vr", "amount": -131510.19, "document_number": "EUMG041126NZ",
+             "memo": "", "vendor": "", "account": "x : Brand Rebate recovery - EUFY / Anker", "source": "netsuite"}]
+    monkeypatch.setattr(data, "_netsuite_gl", lambda region, fy, mapped=None: feed)
+    gl, _ = data.gl_lines(conn, "NZ", 2027)
+    assert sorted((g["source"], g["amount"]) for g in gl) == [("manual", -39495.02), ("netsuite", -131510.19)]
+    shown, _ = data.gl_lines(conn, "NZ", 2027, include_posted=True)
+    struck = [g for g in shown if g.get("not_counted")]
+    assert [g["amount"] for g in struck] == [-131510.18] and struck[0]["posted_as"].startswith("EUMG041126NZ")
 
 
 @needs_db

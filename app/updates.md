@@ -14,6 +14,11 @@ st_weekly, field, ageing, items, st_table, sell_through, promos, vendor_bills) o
 Add an entry with every commit people would notice. Everything above the first
 "##" is ignored.
 
+## 2026-11-30 | Brand Profitability: Mova settings back, accruals counted once | brand_profit, sales
+- NetSuite now splits Mova into "MOVA - Automax" and "MOVA - Dreame", and the Mova rebate exceptions, MDF, GP target and PM had stopped applying to them. Both now use the Mova settings again (unless one is given its own), so Mova's net profit is back to the Excel's figure and Mova is under its PM again.
+- A manual adjustment that NetSuite has since posted is no longer counted twice: only the NetSuite line counts. The manual row still shows, struck through, in the brand's freight / vendor-rebate list so it can be deleted in settings.
+- Net profit on the home page and Sales Explorer changes with these.
+
 ## 2026-11-24 | Team view for senior PMs | brand_profit
 - Brand Profitability's PM filter now lists each senior PM's team, e.g. "Rachel Harris (team)": their own brands plus those of the PMs who report to them, with the team total. Picking one PM still shows just that PM's brands.
 - Teams follow the month: someone who joined a team in September counts in it from September on.

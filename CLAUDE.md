@@ -907,7 +907,13 @@ Not committed or deployed.
   the cluster (logged, by "Aaron (via Claude)…") and locally. **Duplicate check** (`data.posted_matches`): a manual
   adjustment with a NetSuite line of the same month + brand + type within $10 or 0.1% is marked ⚠ on the settings
   page (banner + row) and in the report drill-down (`posted_as`); NetSuite lines cancelled by an exact opposite in
-  the same month are ignored (JE006476 / JE006628). AU Sep: JE006647 puts EUFY −436,653.60 / Anker −27,814.05 on
+  the same month are ignored (JE006476 / JE006628). **Since 2026-11-30 a matched manual row is left out of the
+  totals** (NetSuite wins; drill-down shows it struck through, `not_counted`): NZ Oct EUFY −131,510.18 / Anker
+  −20,218.29 had been counted twice (+NZ$151.7k). **Brand split:** NetSuite renamed MOVA to "MOVA - Automax" and
+  added "MOVA - Dreame" (all history follows dim_brand), so every MOVA rule and PM had stopped applying, AU and NZ.
+  `calc.BRAND_PARENT` makes a brand with no setting of its own use its parent's (also Sales Explorer's PM map);
+  AU Oct NP −200,754.71, YTD −707,004.55; NZ Oct −20,321.78 (NZ Mova NP now = the BP Excel, 74,447.81). Add any
+  future NetSuite brand split there. AU Sep: JE006647 puts EUFY −436,653.60 / Anker −27,814.05 on
   953 with no CYA counterpart, so AU Sep VR is now ~−464k vs the CYA — asked the user to confirm with accounts.
   **Go-live order** (so no month loses its Non-GL
   rows): deploy this code → `--move-non-gl` on the cluster → apply `16_gl_lines.sql` + load the GL export.

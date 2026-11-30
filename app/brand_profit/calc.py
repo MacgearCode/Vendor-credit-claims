@@ -48,6 +48,13 @@ def norm_brand(b) -> str:
     return (b or "").strip().upper()
 
 
+# NetSuite brands that take another brand's settings when they have none of their own. NetSuite
+# split MOVA into "MOVA - Automax" and "MOVA - Dreame" (found 2026-11-30: every MOVA rate, MDF,
+# GP target and PM had stopped applying, AU and NZ, all months). A setting entered for the new
+# name itself still wins, so Dreame can be given its own rates or PM later.
+BRAND_PARENT = {"MOVA - AUTOMAX": "MOVA", "MOVA - DREAME": "MOVA"}
+
+
 def norm_item(c) -> str:
     return (c or "").strip().upper()
 
@@ -102,11 +109,20 @@ class Rates:
     def _has(self, key, m: date) -> bool:
         return any(f <= m and (t is None or m <= t) for f, t, _ in self._idx.get(key, ()))
 
+    def _key(self, make, brand: str, m: date) -> tuple:
+        """make(brand) -> key; the brand's own setting in month m, else its BRAND_PARENT's."""
+        key = make(brand)
+        parent = BRAND_PARENT.get(brand)
+        if parent is None or self._has(key, m):
+            return key
+        return make(parent)
+
     def rebate_parts(self, m: date, head_office, store, brand: str, category: str, item: str = "") -> tuple:
         brand, category = norm_brand(brand), norm_cat(category)
         base = self._at(("base", head_office), m)
-        extra_brand = self._at(("brand", head_office, brand), m)
-        extra_cat = self._at(("category", head_office, brand, category), m) if category else 0.0
+        extra_brand = self._at(self._key(lambda b: ("brand", head_office, b), brand, m), m)
+        extra_cat = (self._at(self._key(lambda b: ("category", head_office, b, category), brand, m), m)
+                     if category else 0.0)
         extra_store = self._at(("store", store), m) if store is not None else 0.0
         extra_sku = self._at(("sku", head_office, norm_item(item)), m) if item else 0.0
         return base, extra_store, extra_brand, extra_cat, extra_sku
@@ -116,16 +132,19 @@ class Rates:
 
     def mdf_pct(self, m: date, head_office, brand: str) -> float:
         brand = norm_brand(brand)
+        parent = BRAND_PARENT.get(brand)
+        if parent and not (self._has(("mdf", None, brand), m) or self._has(("mdf", head_office, brand), m)):
+            brand = parent
         if (head_office, brand) in self._mdf_custom and self._has(("mdf", head_office, brand), m):
             return self._at(("mdf", head_office, brand), m)
         return self._at(("mdf", None, brand), m)
 
     def gp_target(self, m: date, brand: str):
-        key = ("gp_target", norm_brand(brand))
+        key = self._key(lambda b: ("gp_target", b), norm_brand(brand), m)
         return self._at(key, m) if self._has(key, m) else None
 
     def pm(self, m: date, brand: str) -> str:
-        return self._at(("pm", norm_brand(brand)), m, default=NO_PM) or NO_PM
+        return self._at(self._key(lambda b: ("pm", b), norm_brand(brand), m), m, default=NO_PM) or NO_PM
 
 
 MEASURES = ("qty", "gross", "rebate", "net", "cogs", "freight", "vr", "gp", "mdf", "np")
