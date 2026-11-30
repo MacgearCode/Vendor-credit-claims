@@ -33,7 +33,7 @@ import json
 # the `key` of each entry in main.TOOLS.
 REPORT_KEYS = ["sales", "sell_through", "items", "st_table", "st_weekly", "field", "ageing", "brand_profit",
                "open_orders", "gl_mova", "gl_anker"]
-TOOL_KEYS = ["promos", "vendor_bills", "targets", "brand_profit_settings"]
+TOOL_KEYS = ["promos", "vendor_bills", "targets", "brand_profit_settings", "forecasting"]
 AREA_KEYS = REPORT_KEYS + TOOL_KEYS
 AREA_LABELS = {"sales": "Sales Explorer (needs Sell-in $)",
                "sell_through": "Sell-Through Dashboard", "items": "Item Explorer",
@@ -47,7 +47,8 @@ AREA_LABELS = {"sales": "Sales Explorer (needs Sell-in $)",
                "open_orders": "Open Orders (what customers are waiting on; $ needs Sell-in $)",
                "gl_mova": "GL Accounts — Mova (recoverables, MDF accruals)",
                "gl_anker": "GL Accounts — Anker / Eufy / Soundcore (recoverables, claims, CMF accruals)",
-               "brand_profit_settings": "Brand Profitability settings (edit rebates, MDF, targets, PMs)"}
+               "brand_profit_settings": "Brand Profitability settings (edit rebates, MDF, targets, PMs)",
+               "forecasting": "Forecasting (demand forecasts and buy suggestions)"}
 
 CAP_KEYS = ["sell_in", "sell_in_value", "margin"]
 CAP_LABELS = {"sell_in": "Sell-in units & Macgear stock (quantities only)",

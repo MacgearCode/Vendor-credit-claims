@@ -36,6 +36,7 @@ warehouse host in the droplet `.env` broke the warm-up — compare the host, not
 | `/tools` | Tools landing (tools are also listed in the side menu) | staff |
 | `/promos` | Vendor Promos — promotional credit claims | sales, finance |
 | `/targets` | Targets — build sales targets on NetSuite actuals, commit the official set (Postgres `targets` schema) | staff with the area |
+| `/forecasting` | Forecasting — demand forecast per SKU × channel, buy suggestions, weekly replenishment (Postgres `forecasting` schema; LOCAL only, 2026-11-30) | staff with the area |
 | `/vendor-bills` | PDF Bill Upload — Amazon Advertising → NetSuite CSV | accounts |
 | `/reports/open-orders` | Open Orders — open sales order lines: value, picking lines, age, Top 10s, order / product list (LOCAL only) | staff with the area ($ needs Sell-in $) |
 | `/reports/gl/mova`, `/reports/gl/anker` | GL Accounts — every posting on the PMs' balance-sheet accounts, balances + lines (live 2026-11-20) | staff with that group's area |
@@ -651,6 +652,7 @@ Shared shell:
 | `app/ageing.py` | Inventory Ageing: scoped warehouse queries → the page's JSON |
 | `app/open_orders.py` | Open Orders: scoped open SO lines → page JSON, home summary, item view |
 | `app/gl_accounts.py` | GL Accounts: account groups, opening / movement / closing, Excel |
+| `app/forecasting/` | Forecasting tool: `db.py` (schema + sqlite-style wrapper), `calc.py`, `sync.py` (warehouse → every feed, customer → channel map), `feeds.py` (import_log status), `routes.py` |
 | `app/security.py` | PBKDF2 hashing, cookie signing, set-password tokens |
 | `app/db.py` | Engine, session, additive column migrations |
 | `app/models.py` | SQLAlchemy models for both tools, plus `User` |
@@ -832,6 +834,94 @@ projection, manual lines — see memory `project_targets_budget`); front end `st
   (dropped after), actuals faked; skipped if that database isn't reachable.
 - The old `Targets/` folder + `targets.db` are untouched and now unused by the site; the user
   will recreate FY27 in the tool.
+
+## Forecasting — the parts worth knowing (moved in 2026-11-30, LOCAL ONLY so far)
+
+The standalone `Forecasting/` app (:8020, SQLite) moved in as a tool, storage rebuilt on Postgres.
+User decisions 2026-11-30: Postgres schema; **start fresh** (no cycles / forecasts carried over);
+**no data feeds — everything from the database** ("no datafeed option if everything can come from
+the database"). Area key `forecasting`, staff only. `/forecasting` (page in `main.py`,
+`templates/forecasting.html` on `_rpt_base`) + `/forecasting/api/...` (`app/forecasting/routes.py`).
+The engine `app/forecasting/calc.py`, `csv_export.py` and the front end (`static/forecasting.js` /
+`.css`) are the old app's — **its `Forecasting/CLAUDE.md` is still the reference for the maths**
+(periods and grain, the Replenishment view and the on-PO precedence rule, carton rounding mirrored in
+JS, front-end performance rules). Changes: API prefix, theme left to the site shell, the upload
+dialog replaced by a read-only **Data sources** dialog, the CSV parser removed (`feeds.py` now only
+stamps `import_log` and reports status).
+- **Storage: the `forecasting` schema** (`app/forecasting/db.py`). Connection `FORECAST_DB_URL`, else
+  `TARGETS_DB_URL` (same writable role; search_path = `FORECAST_SCHEMA`, default `forecasting`). Tables
+  create themselves on the first connection. `db.connect()` returns a thin wrapper so calc's
+  sqlite-style SQL (`?`, `datetime('now')`, dict rows) runs unchanged on psycopg; upserts are
+  `ON CONFLICT` (`db.upsert_sql`). Postgres enforces `forecast → cycle` (sqlite didn't). Unset URL →
+  API 503.
+- **Every feed syncs from the warehouse (`app/forecasting/sync.py`)** — a background thread started in
+  `_lifespan` when `REPORTING_DB_URL` and the forecasting DB are set, every `FORECAST_SYNC_MINUTES` (15);
+  each feed rewritten only when the fetched rows change (digest; sell-through on its own signature);
+  failures keep the last good data and show in the dialog; writes hold `pg_try_advisory_xact_lock`.
+  - `product` ← `reporting.dim_item`: Inventory Items that are AU Active/EOL (not inactive), or hold AU
+    saleable stock, or sold through in AU in 26 weeks — 2,206 SKUs (July CSV had 864). status =
+    `au_status`, sell_price = `aud_rrp`, cartons, cube. **Cost:** `buy_price_usd` (old name kept, like
+    `horizon_months`) = NetSuite **average landed cost in AUD** — on-hand-weighted `avg_cost` over AU
+    locations, else any AU location's, else 12 months' `net_sales_est_cost / net_sales_qty`, else 0.
+    NetSuite exports no USD buy price. The JSON / JS `*_usd` names are historical too; every label says
+    "AUD @ landed cost", CSV headers "… AUD (cost)". 929 SKUs have a cost; in-stock SKUs without one are
+    $0-cost cartons / demo units (`CTN-COL-…`, `BENQ-1`). An SKU leaving the list is deleted unless a
+    cycle has forecast cells / an override for it — then status `Not in NetSuite list`.
+  - `stock` ← `fact_inventory_daily` `is_latest`, AU, `stock_class = 'Saleable'`, summed per item.
+  - `sellthru` — the old app's warehouse sync unchanged (AU, 26 weeks, zero-fill, owned channels only).
+  - `actuals` ← `fact_sales_line` net_sales_qty, AU, intercompany out, item × channel × month, 24 months.
+  - `open_order` ← `fact_open_so`, AU, `order_class = 'customer'`, intercompany out. Uses
+    `o.item_code`, **not a join to `dim_item`** — it's a view and that join planned at >60 s.
+  - `price` ← `dim_item_price` (AUD) at each channel's level = the level most of the channel's
+    12-month sales are on (customer with no level = 1). Missing price → RRP in calc. Local 2026-11-30:
+    JB HiFi → JBHiFi, HN → Harvey Norman, Good Guys → AU - The Good Guys, Officeworks, Bunnings, Bing
+    Lee, Amazon → their AU levels, EDU / MTA → Education, IndyOnline / Corp / The School Locker →
+    Dealer 1, D2C → "Clearance - MacGear + Brand Sites", LS Travel → LS Travel. **Caveat:** some level
+    prices are stale in NetSuite — e.g. Mova S70 Pro (010201AA001014) Good Guys level $773.90 vs $1,161.75
+    actually invoiced; the Good Guys level is >20% under JB's for 72 of 1,748 items. Using the average
+    invoiced price per SKU × channel instead is the obvious alternative if the PMs see odd sales $.
+  - `inbound` — no source (the warehouse has no PO ETAs); table empty, so Replenishment lands all of
+    `stock.on_po` in week 0, as the old app did with no ETA file. Not listed in the dialog.
+- **Categories (user, 2026-11-30):** `product.category` = `dim_item.category`. The SKU grid is grouped
+  by it — a header line per category (name, SKU count, that group's subtotals; `catRow`, refreshed with
+  the totals after an edit) in A–Z order, items with none last as "Uncategorised" — and there's a
+  Category filter (SKU and by-customer views). The forecast CSV has a Category column. **NetSuite has
+  categories only for some brands** (Anker, Eufy, Bonelk, Mova, some Withings): locally 824 of 2,206
+  products have one; Garmin, Satechi, Nanoleaf, Sphero, Twelve South… have none, so 1,382 sit under
+  Uncategorised until categories are set in NetSuite (they then flow through on the next sync).
+  Replenishment has the Category filter too, applied server-side (`calc.projection(category=…)`,
+  "Uncategorised" = none) like brand, because its stat cards are server totals; changing category or
+  brand there refetches (before, brand only re-filtered the loaded rows, so brand A → brand B showed none).
+- **NetSuite customer → channel** (`sync.channel_for`, pure, tested): customer group first (Modern
+  Teaching Aids → MTA, The School Locker, Lagardere/AWPL → LS Travel), then the customer's sell-through
+  retailer (`dim_ns_customer.customer_key` → JB HIFI / Officeworks / The Good Guys / Harvey Norman /
+  Bing Lee / Bunnings / Amazon), then NetSuite category (Amazon, DTC → D2C, Education → EDU, Corporate →
+  Corp, Online / Independent → IndyOnline). The rest map to no channel and are listed with 12-month $
+  in the dialog: JB HIFI Commercial $340k, Baby Bunting $324k, Costco $260k, Retravision $233k, Telstra
+  $201k, TK Maxx, Collinson… = 28,928 of 1,938,819 units since Dec 2024.
+- **Reconciled 2026-11-30 (local schema vs independent warehouse SQL):** sell-through per channel over
+  WE 2026-05-31 → 11-22 equal for all 7 retailer channels; stock 1,164 SKUs equal on every column;
+  sales history equal for all 14 channels since 2024-12 (JB HiFi 749,559 … The School Locker 1,316);
+  open orders 25,647 mapped + 155 unmapped = 25,802 = warehouse.
+- **One-off carry-over:** `scripts/import_forecasting.py` (reads `../Forecasting/forecasting.db`
+  read-only): brand lead times (ADONIT 90, BONELK 90) + the 14 channels, then one forced sync. Run
+  LOCALLY 2026-11-30. A full sync takes ~2-4 min (sell-through and sales history are the big ones).
+- **Product list is broad** — includes `3PL` / `Marketing` brands, "(Returns)" EOL codes and a NetSuite
+  test item. Narrow `sync._PRODUCT_SQL` if the PMs find it noisy (the page's filters work meanwhile).
+- **Going live** (not done): commit, redeploy — the droplet's `TARGETS_DB_URL` (`reporting_app`, CREATE
+  on the database) creates the `forecasting` schema at first use and the sync fills it within minutes;
+  nothing to do on the cluster. Then copy the lead times once, from this folder:
+  `$env:FORECAST_DB_URL = <REPORTING_APP_DB_URL from Sell Through/.env>` then
+  `.\.venv\Scripts\python.exe scripts\import_forecasting.py`. Tick "Forecasting" for the PMs in
+  /admin/users.
+- Tests: `tests/test_forecasting_calc.py` (the old app's calc tests), `test_forecasting_sync.py`
+  (sell-through mapping, channel_for, mapping / price level choice, open orders, prices),
+  `test_forecasting_routes.py` (API round trip, no upload routes, access) — throwaway schema in the
+  LOCAL Postgres (`tests/forecasting_pg.py`), skipped if it isn't reachable.
+- Local test: `reporting-site-preview` (8032, auth off; forecasting = local Postgres via
+  `TARGETS_DB_URL`, warehouse live). The app's preview stops when a Claude turn ends — for a session
+  the user drives, start the same command in a terminal instead. The old `Forecasting/` folder +
+  `forecasting.db` are untouched.
 
 ## Brand Profitability — the parts worth knowing (built 2026-11-17, LOCAL ONLY)
 

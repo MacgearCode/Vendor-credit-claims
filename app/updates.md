@@ -19,6 +19,13 @@ Add an entry with every commit people would notice. Everything above the first
 - A manual adjustment that NetSuite has since posted is no longer counted twice: only the NetSuite line counts. The manual row still shows, struck through, in the brand's freight / vendor-rebate list so it can be deleted in settings.
 - Net profit on the home page and Sales Explorer changes with these.
 
+## 2026-11-30 | Forecasting moves onto the site | forecasting | feature
+- The Forecasting tool is now under Tools → Forecasting. It works as before: forecast demand by SKU and customer, see what needs buying, and plan weekly replenishment.
+- Nothing to upload any more: products, stock, cost, price levels, sales history and open orders come straight from NetSuite, and sell-through from the retailer files. Everything refreshes by itself every 15 minutes. "Data sources" shows where each comes from and when it last updated.
+- Order and purchase values are now in AUD at NetSuite's average landed cost (they were USD at buy price).
+- Products are grouped by their NetSuite item category, each group under a header line with its own totals, and there's a new Category filter on both the Forecast and Replenishment tabs. Products without a category in NetSuite are listed last under Uncategorised.
+- Lead times by brand came across. Start a new planning cycle to begin; cycles from the old tool were not moved.
+
 ## 2026-11-24 | Team view for senior PMs | brand_profit
 - Brand Profitability's PM filter now lists each senior PM's team, e.g. "Rachel Harris (team)": their own brands plus those of the PMs who report to them, with the team total. Picking one PM still shows just that PM's brands.
 - Teams follow the month: someone who joined a team in September counts in it from September on.

@@ -1,0 +1,90 @@
+{% extends "_rpt_base.html" %}
+{# Forecasting tool (moved in from the standalone Forecasting app, 2026-11-30): forecast
+   demand per SKU x channel; stock requirements and buy suggestions fall out. API:
+   app/forecasting/routes.py under /forecasting/api; front end static/forecasting.js + .css. #}
+{% block title %}Forecasting · Macgear Reporting{% endblock %}
+{% block pagename %}Forecasting{% endblock %}
+{% block bodyclass %}fcst{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/forecasting.css?v={{ asset_ver }}">{% endblock %}
+{% block content %}
+  <div class="fc-bar">
+    <div class="scenario-controls">
+      <select id="cycleSelect" title="Planning cycle"></select>
+      <button class="btn" id="newCycleBtn">+ New cycle</button>
+      <button class="btn" id="editCycleBtn" title="Cycle settings">⚙</button>
+      <button class="btn btn-danger" id="deleteCycleBtn" title="Delete cycle">Delete</button>
+      <span class="spacer" style="width:8px"></span>
+      <button class="btn" id="leadsBtn">Lead times</button>
+      <button class="btn" id="feedsBtn">Data sources</button>
+      <button class="btn" id="exportBtn">Export ▾</button>
+    </div>
+  </div>
+
+  <div class="banner hidden" id="banner"></div>
+
+  <div class="totals-strip" id="totals"></div>
+
+  <div class="tabs-row">
+    <div class="tabs">
+      <button data-tab="forecast" class="active">Forecast</button>
+      <button data-tab="replenish">Replenishment</button>
+      <button data-tab="summary">Summary</button>
+    </div>
+  </div>
+
+  <!-- Forecast tab -->
+  <div id="tab-forecast" class="tab-panel">
+    <div class="filter-bar">
+      <div class="view-toggle" id="viewToggle">
+        <button data-view="sku" class="active">By SKU</button>
+        <button data-view="customer">By customer</button>
+      </div>
+      <input type="text" id="search" placeholder="Search SKU / description…">
+      <select id="customerFilter" class="hidden"><option value="">All customers</option></select>
+      <select id="categoryFilter"><option value="">All categories</option></select>
+      <select id="brandFilter"><option value="">All brands</option></select>
+      <select id="pmFilter"><option value="">All PMs</option></select>
+      <select id="statusFilter"><option value="">All statuses</option></select>
+      <label class="chk" id="buyOnlyWrap"><input type="checkbox" id="buyOnly"> Needs buying only</label>
+      <span class="filter-count muted" id="filterCount"></span>
+    </div>
+    <div class="grid-wrap">
+      <table class="grid" id="grid">
+        <thead id="gridHead"></thead>
+        <tbody id="gridBody"></tbody>
+        <tfoot id="gridFoot"></tfoot>
+      </table>
+    </div>
+  </div>
+
+  <!-- Replenishment tab — weekly stock roll-forward and order-by week -->
+  <div id="tab-replenish" class="tab-panel hidden">
+    <div class="filter-bar">
+      <input type="text" id="rSearch" placeholder="Search SKU / description…">
+      <select id="rCategoryFilter"><option value="">All categories</option></select>
+      <select id="rBrandFilter"><option value="">All brands</option></select>
+      <select id="rDemand" title="What drives the weekly demand line">
+        <option value="runrate">Demand: sell-through run-rate</option>
+        <option value="forecast">Demand: entered forecast</option>
+      </select>
+      <select id="rWeeks" title="Projection length">
+        <option value="13">13 weeks</option>
+        <option value="26" selected>26 weeks</option>
+        <option value="52">52 weeks</option>
+      </select>
+      <label class="chk"><input type="checkbox" id="rOrderOnly" checked> Needs an order only</label>
+      <button class="btn" id="rExportBtn">Export CSV</button>
+      <span class="filter-count muted" id="rFilterCount"></span>
+    </div>
+    <div class="grid-wrap" id="replenishWrap"></div>
+  </div>
+
+  <!-- Summary tab -->
+  <div id="tab-summary" class="tab-panel hidden">
+    <div class="grid-wrap" id="summaryWrap"></div>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="toast" class="toast hidden"></div>
+{% endblock %}
+{% block scripts %}<script src="/static/forecasting.js?v={{ asset_ver }}"></script>{% endblock %}

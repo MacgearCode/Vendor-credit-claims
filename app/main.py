@@ -53,6 +53,10 @@ app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="
 # Targets tool's JSON API (/targets/api/...); the page is the /targets route below
 from .targets import routes as targets_routes          # noqa: E402
 app.include_router(targets_routes.router)
+# Forecasting tool's JSON API (/forecasting/api/...); the page is the /forecasting route
+from .forecasting import routes as forecasting_routes  # noqa: E402
+from .forecasting import sync as forecasting_sync       # noqa: E402
+app.include_router(forecasting_routes.router)
 # Brand Profitability settings posts (/brand-profit/...); pages are routes below
 from .brand_profit import routes as bp_routes          # noqa: E402
 from .brand_profit import data as bp_data, export as bp_export, np as bp_np, settings as bp_settings  # noqa: E402
@@ -198,6 +202,7 @@ _TOOL_PATHS = [
     ("/brand-profit", "brand_profit_settings"),
     ("/vendor-bills", "vendor_bills"),
     ("/targets", "targets"),
+    ("/forecasting", "forecasting"),
     ("/promos", "promos"),
     ("/promo", "promos"),          # /promo/new, /promo/{id}, /promo/{id}/...
     ("/line", "promos"),
@@ -539,6 +544,8 @@ TOOLS = [
      "blurb": "Amazon Advertising invoices → NetSuite vendor bill import CSV."},
     {"key": "targets", "href": "/targets", "title": "Targets", "icon": "◎",
      "blurb": "Prepare sales targets from last year's actuals, then commit the official set."},
+    {"key": "forecasting", "href": "/forecasting", "title": "Forecasting", "icon": "▦",
+     "blurb": "Forecast demand by SKU and channel; buy suggestions from live NetSuite stock and sell-through."},
     {"key": "brand_profit_settings", "href": "/brand-profit/settings", "title": "Brand Profitability settings",
      "icon": "⚙", "blurb": "Customer rebates by month, brand exceptions, MDF, GP targets, PMs, freight & vendor rebates."},
 ]
@@ -679,6 +686,11 @@ def sales_today() -> date:
 @app.get("/targets", response_class=HTMLResponse)
 def targets_page(request: Request):
     return templates.TemplateResponse(request, "targets.html", {})
+
+
+@app.get("/forecasting", response_class=HTMLResponse)
+def forecasting_page(request: Request):
+    return templates.TemplateResponse(request, "forecasting.html", {})
 
 
 @app.get("/tools", response_class=HTMLResponse)
@@ -1049,6 +1061,7 @@ async def _lifespan(app):
         warehouse.watch(sales.data_version, sales.SALES_CACHE_PREFIXES, drop_first=bp_np.SALES_DROP)
         warehouse.watch(field.data_version, field.CACHE_PREFIXES)
         warehouse.start_refresher(lambda: _warm_reports())
+        forecasting_sync.start()     # product / stock / sell-through into the forecasting schema
     yield
 
 
