@@ -239,6 +239,65 @@ def test_settings_pages_and_posts(conn, monkeypatch):
     assert "err=" in r.headers["location"]
     page = client.get("/brand-profit/settings?region=AU&tab=base")
     assert page.status_code == 200 and "JB HI-FI - AU" in page.text and "19%" in page.text
+    rid = conn.execute("SELECT id FROM rate_rule").fetchone()["id"]
+    client.post(f"/brand-profit/rule/{rid}/delete", data={"region": "AU", "kind": "base"}, follow_redirects=False)
+    lid = _last_delete(conn, "rate_rule")
+    log = client.get("/brand-profit/settings?region=AU&tab=log").text
+    assert f"/brand-profit/log/{lid}/reinstate" in log
+    r = client.post(f"/brand-profit/log/{lid}/reinstate", data={"region": "AU"}, follow_redirects=False)
+    assert "ok=" in r.headers["location"] and "tab=log" in r.headers["location"]
+    log = client.get("/brand-profit/settings?region=AU&tab=log").text
+    assert f"/brand-profit/log/{lid}/reinstate" not in log and "reinstated" in log
+    assert conn.execute("SELECT count(*) AS n FROM rate_rule").fetchone()["n"] == 1
+
+
+
+def _last_delete(conn, entity):
+    return conn.execute("SELECT id FROM change_log WHERE entity = %s AND action = 'delete' ORDER BY id DESC LIMIT 1",
+                        (entity,)).fetchone()["id"]
+
+
+@needs_db
+def test_a_deletion_can_be_reinstated_once_exactly_as_it_was(conn):
+    """User, 2026-11-30: a manual adjustment deleted by mistake (NZ Oct EUFY price variance) needed
+    putting back; the change log gets a Reinstate button for deletions."""
+    settings.add_adjustment(conn, _adj(amount="-39,495.02", memo="EUFY price variance JE006802"), "a@x")
+    aid = conn.execute("SELECT id FROM manual_adjustment").fetchone()["id"]
+    settings.delete_adjustment(conn, aid, "a@x")
+    lid = _last_delete(conn, "manual_adjustment")
+    assert settings.reinstate(conn, lid, "b@x", ["AU", "NZ"]) == "NZ"
+    a = conn.execute("SELECT * FROM manual_adjustment").fetchone()
+    assert (a["id"], float(a["amount"]), a["memo"], a["month"], a["updated_by"]) ==         (aid, -39495.02, "EUFY price variance JE006802", O, "b@x")
+    last = conn.execute("SELECT * FROM change_log ORDER BY id DESC LIMIT 1").fetchone()
+    assert (last["action"], last["note"], last["by_user"]) == ("reinstate", f"reinstates change #{lid}", "b@x")
+    with pytest.raises(settings.Invalid, match="already been reinstated"):
+        settings.reinstate(conn, lid, "b@x")
+    with pytest.raises(settings.Invalid, match="Only a deleted"):            # an add can't be "reinstated"
+        settings.reinstate(conn, conn.execute("SELECT min(id) AS i FROM change_log").fetchone()["i"], "b@x")
+
+
+@needs_db
+def test_reinstating_a_rate_or_pm_respects_overlaps_and_regions(conn):
+    rid = settings.add_rule(conn, _form(), "a@x")                            # JB 19% from Apr 2026
+    settings.delete_rule(conn, rid, "a@x")
+    lid = _last_delete(conn, "rate_rule")
+    with pytest.raises(settings.Invalid, match="region"):
+        settings.reinstate(conn, lid, "b@x", ["NZ"])
+    settings.add_rule(conn, _form(pct="20", valid_from="2026-06"), "a@x")   # a new JB rate overlapping it
+    with pytest.raises(settings.Invalid, match="overlaps"):
+        settings.reinstate(conn, lid, "b@x")
+    conn.execute("DELETE FROM rate_rule")
+    settings.reinstate(conn, lid, "b@x")
+    r = conn.execute("SELECT * FROM rate_rule").fetchone()
+    assert (r["id"], float(r["pct"]), r["valid_from"], r["valid_to"]) == (rid, 0.19, A, None)
+    pid = settings.save_pm(conn, {"region": "NZ", "brand": "EUFY", "pm": "Dale Farnham", "valid_from": "2026-04"}, "a@x")
+    settings.delete_pm(conn, pid, "a@x")
+    settings.reinstate(conn, _last_delete(conn, "brand_pm"), "b@x")
+    assert conn.execute("SELECT pm FROM brand_pm").fetchone()["pm"] == "Dale Farnham"
+    settings.save_account(conn, "NZ", "51099 Test", "vr", "a@x")
+    settings.delete_account(conn, "NZ", "51099 Test", "a@x")
+    settings.reinstate(conn, _last_delete(conn, "gl_account"), "b@x")
+    assert conn.execute("SELECT kind FROM gl_account").fetchone()["kind"] == "vr"
 
 
 # ---- access ------------------------------------------------------------------------------

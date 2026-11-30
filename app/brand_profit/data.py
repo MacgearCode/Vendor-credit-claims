@@ -352,9 +352,12 @@ def settings_view(region: str) -> dict:
         docs = documents_by_rule(conn, region)
         posted = {aid: "; ".join(posted_label(g) for g in hits)
                   for aid, hits in adjustment_matches(conn, region, adjustments).items()}
+        from .settings import REINSTATABLE, reinstated_ids
+        reinstated = reinstated_ids(conn)
     by_kind = {k: [r for r in rules if r["kind"] == k] for k in db.KINDS}
     return {"rules": by_kind, "pms": pms, "accounts": accounts, "batches": batches, "log": log,
-            "adjustments": adjustments, "posted": posted, "docs": docs, "docs_ready": doc_store.configured()}
+            "adjustments": adjustments, "posted": posted, "docs": docs, "docs_ready": doc_store.configured(),
+            "reinstated": reinstated, "reinstatable": tuple(REINSTATABLE)}
 
 
 def gl_detail(region: str, fy: int, months: list[date], brand: str) -> list[dict]:

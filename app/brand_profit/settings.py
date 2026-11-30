@@ -324,6 +324,70 @@ def delete_adjustment(conn, aid: int, by: str):
         db.log(conn, by, "manual_adjustment", aid, "delete", before=before)
 
 
+# ---- reinstating a deletion (change log) -----------------------------------------------
+REINSTATABLE = {"rate_rule": "rate", "brand_pm": "PM", "manual_adjustment": "manual adjustment",
+                "gl_account": "GL account mapping"}
+
+
+def reinstate_note(log_id: int) -> str:
+    return f"reinstates change #{log_id}"
+
+
+def reinstated_ids(conn) -> set[int]:
+    """Log ids of deletions that have already been put back."""
+    return {int(r["note"].split("#", 1)[1]) for r in conn.execute(
+        "SELECT note FROM change_log WHERE action = 'reinstate' AND note LIKE 'reinstates change #%%'").fetchall()}
+
+
+def reinstate(conn, log_id: int, by: str, regions=None) -> str:
+    """Put back the row a 'delete' in the change log removed, exactly as it was (same id, so a
+    rate's attached documents reconnect), with the same checks as adding it: a rate or PM that
+    would now overlap another for the same key is refused. Logged as 'reinstate'. Returns the
+    region, for the redirect."""
+    with conn.transaction():
+        e = conn.execute("SELECT * FROM change_log WHERE id = %s", (log_id,)).fetchone()
+        if not e or e["action"] != "delete" or e["entity"] not in REINSTATABLE or not e["before"]:
+            raise Invalid("Only a deleted rate, PM, manual adjustment or GL account mapping can be reinstated.")
+        if log_id in reinstated_ids(conn):
+            raise Invalid(f"Change #{log_id} has already been reinstated.")
+        row = dict(e["before"])
+        table, region = e["entity"], row.get("region")
+        if regions is not None and region not in regions:
+            raise Invalid("That row belongs to a region you can't change.")
+        if table == "rate_rule":
+            row.setdefault("item_code", "")
+            vf = parse_month(str(row["valid_from"])[:7])
+            vt = parse_month(str(row["valid_to"])[:7], required=False) if row.get("valid_to") else None
+            _check_overlap(conn, {**row, "valid_from": vf, "valid_to": vt})
+        elif table == "brand_pm":
+            vf = parse_month(str(row["valid_from"])[:7])
+            vt = parse_month(str(row["valid_to"])[:7], required=False) if row.get("valid_to") else None
+            clash = db.overlaps(conn, "brand_pm", {"region": region, "brand": row["brand"]}, vf, vt)
+            if clash:
+                raise Invalid(f"{row['brand']} now has a PM ({clash[0]['pm']}) from {clash[0]['valid_from']:%b %Y} "
+                              "for those months. End that row first.")
+        elif table == "gl_account":
+            now = conn.execute("SELECT * FROM gl_account WHERE region=%s AND upper(account)=upper(%s)",
+                               (region, row["account"])).fetchone()
+            if now:
+                raise Invalid(f"{row['account']} is mapped again already (as {now['kind']}).")
+        cols = [r["column_name"] for r in conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() "
+            "AND table_name = %s", (table,)).fetchall()]
+        if "id" in row and conn.execute(f"SELECT 1 FROM {table} WHERE id = %s", (row["id"],)).fetchone():
+            row.pop("id")                                    # never happens with identity ids; be safe
+        vals = {c: row[c] for c in cols if c in row and c not in ("updated_at", "updated_by")}
+        if "updated_by" in cols:
+            vals["updated_by"] = by
+        names = ", ".join(vals)
+        marks = ", ".join(f"%({c})s" for c in vals)
+        over = " OVERRIDING SYSTEM VALUE" if "id" in vals else ""
+        after = conn.execute(f"INSERT INTO {table} ({names}){over} VALUES ({marks}) RETURNING *", vals).fetchone()
+        eid = f"{region}:{after['account']}" if table == "gl_account" else after["id"]
+        db.log(conn, by, table, eid, "reinstate", after=after, note=reinstate_note(log_id))
+    return region
+
+
 def move_non_gl_seed_rows(conn, by: str = "migration") -> dict:
     """One-off: the seeded CYA rows marked "Non-GL posting" become manual adjustments (and leave
     gl_line), so they survive the switch to the NetSuite GL feed, which never carries them."""

@@ -266,6 +266,12 @@ async def adjustment_delete(request: Request, aid: int, region: str = Form("AU")
     return _run(region, "gl", lambda c: settings.delete_adjustment(c, aid, _who(request)), "Deleted.")
 
 
+@router.post("/log/{lid}/reinstate")
+async def log_reinstate(request: Request, lid: int, region: str = Form("AU")):
+    return _run(region, "log", lambda c: settings.reinstate(c, lid, _who(request), _regions(request)),
+                f"Reinstated (change #{lid}).")
+
+
 @router.post("/batch/{bid}/delete")
 async def batch_delete(request: Request, bid: int, region: str = Form("AU")):
     return _run(region, "gl", lambda c: settings.delete_batch(c, bid, _who(request)),

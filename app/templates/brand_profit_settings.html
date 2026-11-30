@@ -319,11 +319,20 @@
 <div class="card">
   <h2 style="margin-top:0">Change log</h2>
   <p class="hint">Every change to these settings, newest first (last 300). Rows are never edited or removed.
+    A deleted rate, PM, manual adjustment or GL account mapping can be put back with <b>Reinstate</b> — exactly as it
+    was, logged as its own change (refused if it would now overlap a row for the same key).
     <a class="btn small" href="/brand-profit/settings/changelog.xlsx">Download the full change log (Excel)</a></p>
   <table class="grid compact">
     <thead><tr><th>When</th><th>Who</th><th>What</th><th>Action</th><th>Before</th><th>After</th><th>Note</th></tr></thead>
     <tbody>{% for l in view.log %}
-      <tr><td class="hint">{{ l.at | sydney }}</td><td>{{ l.by_user }}</td><td>{{ l.entity }} {{ l.entity_id }}</td><td>{{ l.action }}</td>
+      <tr><td class="hint">{{ l.at | sydney }}</td><td>{{ l.by_user }}</td><td>{{ l.entity }} {{ l.entity_id }}</td><td>{{ l.action }}
+          {% if l.action == 'delete' and l.entity in view.reinstatable and l.before %}
+            {% if l.id in view.reinstated %}<div class="hint">reinstated</div>
+            {% else %}<form method="post" action="/brand-profit/log/{{ l.id }}/reinstate" style="margin-top:.25rem"
+                  onsubmit="return confirm('Put this {{ l.entity | replace('_', ' ') }} back exactly as it was before it was deleted?')">
+              <input type="hidden" name="region" value="{{ l.before.region or region }}">
+              <button class="btn small">Reinstate</button></form>{% endif %}
+          {% endif %}</td>
         <td class="bp-mono">{{ l.before | tojson if l.before else '' }}</td><td class="bp-mono">{{ l.after | tojson if l.after else '' }}</td>
         <td>{{ l.note }}</td></tr>
     {% else %}<tr><td colspan="7" class="hint">No changes yet.</td></tr>{% endfor %}</tbody>

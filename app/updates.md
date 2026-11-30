@@ -14,6 +14,9 @@ st_weekly, field, ageing, items, st_table, sell_through, promos, vendor_bills) o
 Add an entry with every commit people would notice. Everything above the first
 "##" is ignored.
 
+## 2026-11-30 | Brand Profitability settings: reinstate a deletion | brand_profit_settings
+- The Change log tab now has a Reinstate button on every deleted rate, PM, manual adjustment and GL account mapping. It puts the row back exactly as it was and logs that as its own change; it won't if the row would now overlap a newer one for the same customer / brand.
+
 ## 2026-11-30 | Brand Profitability: Mova settings back, accruals counted once | brand_profit, sales
 - NetSuite now splits Mova into "MOVA - Automax" and "MOVA - Dreame", and the Mova rebate exceptions, MDF, GP target and PM had stopped applying to them. Both now use the Mova settings again (unless one is given its own), so Mova's net profit is back to the Excel's figure and Mova is under its PM again.
 - A manual adjustment that NetSuite has since posted is no longer counted twice: only the NetSuite line counts. The manual row still shows, struck through, in the brand's freight / vendor-rebate list so it can be deleted in settings.
