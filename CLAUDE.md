@@ -904,6 +904,12 @@ stamps `import_log` and reports status).
   Corp, Online / Independent → IndyOnline). The rest map to no channel and are listed with 12-month $
   in the dialog: JB HIFI Commercial $340k, Baby Bunting $324k, Costco $260k, Retravision $233k, Telstra
   $201k, TK Maxx, Collinson… = 28,928 of 1,938,819 units since Dec 2024.
+- **Eufy cycle seeded on the cluster (2026-11-30, user's request):** cycle id 2 "EUFY wk49 (from MG Forecast
+  workbook)", weekly, w/e 2026-12-06 + 28 weeks, from David's `MG Forecast Eufy AU_Weekly_49.xlsx` customer
+  tabs (cols L..AM = W49..W23; I..K are past weeks). 3,549 cells, 114,167 units = the Master Sheet per SKU ×
+  week. Channels **Baby Bunting, Retravision, Costco** added (user) — the first two map by sell-through
+  retailer name; Costco via `GROUP_CHANNELS["costco wholesale"]` (needs that code deployed). The user's own
+  empty cycle 1 "EUFY 49" was left alone. Script: scratchpad `eufy_seed.py` (not kept in the repo).
 - **Reconciled 2026-11-30 (local schema vs independent warehouse SQL):** sell-through per channel over
   WE 2026-05-31 → 11-22 equal for all 7 retailer channels; stock 1,164 SKUs equal on every column;
   sales history equal for all 14 channels since 2024-12 (JB HiFi 749,559 … The School Locker 1,316);

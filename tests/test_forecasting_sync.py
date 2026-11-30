@@ -98,6 +98,16 @@ def test_channel_for(group, category, st, expected):
     assert warehouse.channel_for(group, category, st, CH14) == expected
 
 
+def test_added_channels_map_by_group_or_retailer():
+    # Baby Bunting / Retravision / Costco became channels on 2026-11-30 (Eufy cycle)
+    chans = CH14 + ["Baby Bunting", "Retravision", "Costco"]
+    assert warehouse.channel_for("Costco Wholesale", "Mass Retail", None, chans) == "Costco"
+    assert warehouse.channel_for("Retravision", "Mass Retail", "Retravision", chans) == "Retravision"
+    assert warehouse.channel_for("Baby Bunting", "Mass Retail", "Baby Bunting", chans) == "Baby Bunting"
+    # independents trading as Retravision have no retailer key: still IndyOnline
+    assert warehouse.channel_for("Manjimup Retravision", "Independent", None, chans) == "IndyOnline"
+
+
 def test_a_channel_not_in_the_list_maps_to_nothing():
     assert warehouse.channel_for("Mwave", "Online", None, ["JB HiFi"]) is None
 

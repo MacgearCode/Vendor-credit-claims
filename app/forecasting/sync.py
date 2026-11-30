@@ -67,7 +67,9 @@ ALIASES = {"the good guys": "Good Guys"}
 
 # NetSuite customer → channel rules (see the module docstring). Keys lower-case.
 GROUP_CHANNELS = {"modern teaching aids": "MTA", "the school locker": "The School Locker",
-                  "lagardere/awpl": "LS Travel"}
+                  "lagardere/awpl": "LS Travel",
+                  # Costco has no sell-through retailer key; channel added for the Eufy cycle
+                  "costco wholesale": "Costco"}
 CATEGORY_CHANNELS = {"amazon": "Amazon", "dtc": "D2C", "education": "EDU", "corporate": "Corp",
                      "online": "IndyOnline", "independent": "IndyOnline"}
 ACTUALS_MONTHS = 24
