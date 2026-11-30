@@ -20,6 +20,9 @@ app.warehouse's connection slots) into the `forecasting` schema.
               retailer reported, only the channels the warehouse supplies replaced.
   actuals     reporting.fact_sales_line — AU, intercompany out, net_sales_qty (Sales
               account) per item × channel × calendar month, last 24 months.
+  actuals_week  the same, per week ending Sunday (Mon–Sun), last 26 COMPLETE weeks — the
+              current week is left out until it ends, like sell-through. Weekly cycles
+              show these in the drill-in.
   open_order  reporting.fact_open_so — AU, order_class 'customer' (not holding /
               internal), intercompany out, open_qty per item × channel.
   price       reporting.dim_item_price (AUD) at each channel's price level: the level
@@ -56,7 +59,7 @@ WEEKS = 26                 # covers the 13-week run-rate and the 18-week sparkli
 COUNTRY = "AU"
 EXCLUDED_DEPT = "EUFY Historical"
 SOURCE_LABEL = "Sell-through warehouse"
-SYNCED = ("product", "stock", "sellthru", "actuals", "open_order", "price")
+SYNCED = ("product", "stock", "sellthru", "actuals", "actuals_week", "open_order", "price")
 
 # Warehouse customer name → Forecasting channel, where a case-insensitive match
 # isn't enough. ('JB HIFI' already matches 'JB HiFi'.)
@@ -77,11 +80,12 @@ STATUS = {"configured": False, "last_check": None, "last_sync": None,
           "product": {"last_sync": None, "rows": 0, "error": None},
           "stock": {"last_sync": None, "rows": 0, "error": None, "snapshot": None},
           "actuals": {"last_sync": None, "rows": 0, "error": None},
+          "actuals_week": {"last_sync": None, "rows": 0, "error": None},
           "open_order": {"last_sync": None, "rows": 0, "error": None, "unmapped_units": 0},
           "price": {"last_sync": None, "rows": 0, "error": None, "levels": {}},
           "mapping": {"unmapped": []}}
 
-_sig = {k: None for k in ("sellthru", "product", "stock", "actuals", "open_order", "price")}
+_sig = {k: None for k in ("sellthru", "product", "stock", "actuals", "actuals_week", "open_order", "price")}
 _lock = threading.Lock()
 
 
@@ -393,6 +397,34 @@ def fetch_actuals(pg, cmap) -> list[tuple]:
     return [(code, ch, month, float(q)) for code, ch, month, q in rows]
 
 
+ACTUALS_WEEKS = 26
+
+_ACTUALS_WEEK_SQL = """
+    SELECT i.macgear_code, m.ch,
+           to_char(date_trunc('week', s.tran_date)::date + 6, 'YYYY-MM-DD'), sum(s.net_sales_qty)
+    FROM reporting.fact_sales_line s
+    JOIN reporting.dim_item i   ON i.item_key   = s.item_key
+    JOIN reporting.dim_region r ON r.region_key = s.region_key
+    JOIN unnest(%(ids)s::bigint[], %(chs)s::text[]) AS m(cid, ch) ON m.cid = s.customer_id
+    WHERE r.country_code = %(country)s AND NOT s.is_intercompany
+      AND s.tran_date >= date_trunc('week', current_date)::date - 7 * %(weeks)s
+      AND s.tran_date <  date_trunc('week', current_date)::date
+      AND i.macgear_code IS NOT NULL
+    GROUP BY 1, 2, 3
+    HAVING sum(s.net_sales_qty) <> 0
+    ORDER BY 1, 2, 3
+"""
+
+
+def fetch_actuals_week(pg, cmap) -> list[tuple]:
+    """Weekly sales-out: (sku, channel, week ending Sunday, units). Weeks are Mon–Sun
+    (Postgres date_trunc('week') = Monday), only complete weeks."""
+    ids = list(cmap)
+    rows = pg.execute(_ACTUALS_WEEK_SQL, {"country": COUNTRY, "ids": ids, "chs": [cmap[i] for i in ids],
+                                          "weeks": ACTUALS_WEEKS}).fetchall()
+    return [(code, ch, wk, float(q)) for code, ch, wk, q in rows]
+
+
 def persist_replace(conn, table, cols, rows, label) -> int:
     conn.execute(f"DELETE FROM {table}")
     conn.executemany(f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", rows)
@@ -574,6 +606,7 @@ def _sync_customer_feeds(force):
             STATUS["mapping"]["unmapped"] = unmapped[:25]
             work = {
                 "actuals": lambda: fetch_actuals(pg, cmap),
+                "actuals_week": lambda: fetch_actuals_week(pg, cmap),
                 "open_order": lambda: build_open_orders(
                     pg.execute(_OPEN_SQL, {"country": COUNTRY}).fetchall(), cmap),
                 "price": lambda: build_prices(
@@ -587,7 +620,7 @@ def _sync_customer_feeds(force):
                     log.warning("forecasting: %s sync failed: %s", feed, STATUS[feed]["error"])
                     pg.rollback()       # a failed statement aborts the transaction; the next feed needs it back
     except Exception as e:  # noqa: BLE001 - mapping / connection failed: every feed keeps its data
-        for feed in ("actuals", "open_order", "price"):
+        for feed in ("actuals", "actuals_week", "open_order", "price"):
             STATUS[feed]["error"] = f"{type(e).__name__}: {e}"
         log.warning("forecasting: customer feeds failed: %s", e)
         return
@@ -598,6 +631,10 @@ def _sync_customer_feeds(force):
                 rows, extra = data, {}
                 label = f"NetSuite sales (warehouse) · {ACTUALS_MONTHS} months"
                 cols = ["sku", "customer", "month", "units"]
+            elif feed == "actuals_week":
+                rows, extra = data, {}
+                label = f"NetSuite sales by week (warehouse) · {ACTUALS_WEEKS} weeks"
+                cols = ["sku", "customer", "week_ending", "units"]
             elif feed == "open_order":
                 rows, lost = data
                 label, extra = "NetSuite open sales orders (warehouse)", {"unmapped_units": round(lost)}

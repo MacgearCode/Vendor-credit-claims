@@ -39,7 +39,7 @@ DEFAULT_CHANNELS = [
 # The feeds, all synced from the warehouse (sync.py). Keyed by the slug used in
 # import_log. `inbound` (PO ETAs) still has a table — calc.projection reads it — but
 # no source: the warehouse has no PO dates, so it stays empty and isn't listed.
-FEEDS = ("product", "stock", "price", "sellthru", "actuals", "open_order")
+FEEDS = ("product", "stock", "price", "sellthru", "actuals", "actuals_week", "open_order")
 
 # Primary key of each table written with an upsert (sqlite's INSERT OR REPLACE).
 PKEYS = {
@@ -141,6 +141,16 @@ CREATE TABLE IF NOT EXISTS actuals (
     month    TEXT NOT NULL,
     units    DOUBLE PRECISION NOT NULL DEFAULT 0,
     PRIMARY KEY (sku, customer, month)
+);
+
+-- Weekly sales-out actuals, SKU x channel x week ending Sunday ('YYYY-MM-DD'), last 26
+-- complete weeks. A weekly cycle's drill-in shows these instead of the monthly ones.
+CREATE TABLE IF NOT EXISTS actuals_week (
+    sku         TEXT NOT NULL,
+    customer    TEXT NOT NULL,
+    week_ending TEXT NOT NULL,
+    units       DOUBLE PRECISION NOT NULL DEFAULT 0,
+    PRIMARY KEY (sku, customer, week_ending)
 );
 
 -- Expected inbound receipts (optional). Where a SKU has rows they replace

@@ -870,6 +870,11 @@ stamps `import_log` and reports status).
   - `stock` ← `fact_inventory_daily` `is_latest`, AU, `stock_class = 'Saleable'`, summed per item.
   - `sellthru` — the old app's warehouse sync unchanged (AU, 26 weeks, zero-fill, owned channels only).
   - `actuals` ← `fact_sales_line` net_sales_qty, AU, intercompany out, item × channel × month, 24 months.
+  - `actuals_week` ← the same sales lines per week ending Sunday (Mon–Sun, `date_trunc('week')` + 6),
+    last 26 COMPLETE weeks (the current week waits until it ends). **Weekly cycles show these** in the
+    drill-in ("Sales-out units / week", 18 weeks newest first, zero weeks as ·; user 2026-11-30);
+    monthly cycles keep the monthly panel. Reconciled: JB HiFi 259,399 / Officeworks 186,095 / HN
+    58,433 units over WE 2026-06-07 → 11-29 = warehouse.
   - `open_order` ← `fact_open_so`, AU, `order_class = 'customer'`, intercompany out. Uses
     `o.item_code`, **not a join to `dim_item`** — it's a view and that join planned at >60 s.
   - `price` ← `dim_item_price` (AUD) at each channel's level = the level most of the channel's

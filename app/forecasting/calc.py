@@ -175,6 +175,7 @@ def _stock(conn):
 
 
 RECENT_WEEKS = 13   # window for the sell-through run-rate / weeks-of-cover
+HIST_WEEKS = 18     # weekly sales-out columns in a weekly cycle's drill-in (= the sell-through panel)
 
 
 def _sellthru_summary(conn, recent=RECENT_WEEKS):
@@ -405,15 +406,29 @@ def sku_detail(conn, cycle: dict, sku: str) -> dict:
     week_labels = sorted({wk for lst in weeks.values() for (wk, _u, _s) in lst},
                          reverse=True)[:18]
 
-    # monthly sales-out actuals (this SKU only)
+    # sales-out actuals (this SKU only): monthly, or weekly on a weekly cycle
     hist = defaultdict(dict)
-    hist_months = []
-    for r in conn.execute(
-        "SELECT customer, month, units FROM actuals WHERE sku = ? ORDER BY month", (sku,)):
-        hist[r["customer"]][r["month"]] = r["units"]
-        if r["month"] not in hist_months:
-            hist_months.append(r["month"])
-    hist_months = sorted(set(hist_months))[-12:]
+    hist_grain = "week" if (cycle.get("grain") or "month") == "week" else "month"
+    if hist_grain == "week":
+        # the last HIST_WEEKS week-endings up to the newest synced week, newest first
+        # (like the sell-through panel); weeks with no sales show as zero, not missing
+        last = conn.execute("SELECT max(week_ending) AS w FROM actuals_week").fetchone()["w"]
+        hist_months = []
+        if last:
+            end = date.fromisoformat(last)
+            hist_months = [(end - timedelta(weeks=k)).isoformat() for k in range(HIST_WEEKS)]
+            for r in conn.execute(
+                "SELECT customer, week_ending, units FROM actuals_week WHERE sku = ? "
+                "AND week_ending >= ?", (sku, hist_months[-1])):
+                hist[r["customer"]][r["week_ending"]] = r["units"]
+    else:
+        hist_months = []
+        for r in conn.execute(
+            "SELECT customer, month, units FROM actuals WHERE sku = ? ORDER BY month", (sku,)):
+            hist[r["customer"]][r["month"]] = r["units"]
+            if r["month"] not in hist_months:
+                hist_months.append(r["month"])
+        hist_months = sorted(set(hist_months))[-12:]
 
     channel_rows = []
     for c in channels:
@@ -444,7 +459,9 @@ def sku_detail(conn, cycle: dict, sku: str) -> dict:
         "product": dict(p) if p else {"sku": sku, "description": "", "brand": ""},
         "labels": labels,
         "short_labels": short_labels,
-        "history_labels": hist_months,
+        "history_labels": (hist_months if hist_grain == "month"
+                           else [w[5:] for w in hist_months]),   # weeks as 'MM-DD'
+        "history_grain": hist_grain,
         "week_labels": [w[5:] for w in week_labels],   # 'MM-DD' for compact display
         "channels": channel_rows,
     }

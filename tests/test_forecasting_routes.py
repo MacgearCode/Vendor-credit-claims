@@ -88,6 +88,24 @@ def test_replenishment_filters_by_category(client, conn):
                       params={"category": "Accessories"}).text.count("B2") == 0
 
 
+def test_weekly_cycle_shows_weekly_sales_out(client, conn):
+    conn.execute("INSERT INTO actuals (sku, customer, month, units) VALUES ('A1', 'JB HiFi', '2026-11', 40)")
+    for wk, u in (("2026-11-22", 12), ("2026-11-08", 5), ("2026-07-05", 99)):   # 07-05 is outside 18 weeks
+        conn.execute("INSERT INTO actuals_week (sku, customer, week_ending, units) VALUES ('A1', 'JB HiFi', ?, ?)", (wk, u))
+    conn.commit()
+    wk_id = client.post("/forecasting/api/cycles", json={"name": "w", "grain": "week",
+                                                         "horizon_start": "2026-11-29"}).json()["id"]
+    d = client.get(f"/forecasting/api/cycles/{wk_id}/sku/A1").json()
+    assert d["history_grain"] == "week"
+    assert d["history_labels"][:3] == ["11-22", "11-15", "11-08"] and len(d["history_labels"]) == 18
+    jb = next(c for c in d["channels"] if c["customer"] == "JB HiFi")
+    assert jb["history"][:3] == [12.0, 0.0, 5.0] and 99.0 not in jb["history"]
+    # a monthly cycle still shows months
+    mo_id = client.post("/forecasting/api/cycles", json={"name": "m", "horizon_start": "2026-12"}).json()["id"]
+    d = client.get(f"/forecasting/api/cycles/{mo_id}/sku/A1").json()
+    assert d["history_grain"] == "month" and d["history_labels"] == ["2026-11"]
+
+
 def test_order_override_and_brand_leads(client):
     cid = client.post("/forecasting/api/cycles", json={"name": "x", "horizon_start": "2026-12"}).json()["id"]
     client.post(f"/forecasting/api/cycles/{cid}/orders", json={"overrides": [{"sku": "A1", "units": 100}]})
@@ -106,7 +124,7 @@ def test_no_uploads_data_is_read_only(client, monkeypatch):
     assert client.get("/forecasting/api/feeds/product/template.csv").status_code in (404, 405)
     d = client.get("/forecasting/api/feeds").json()
     assert d["synced"] == sorted(sync.SYNCED)
-    assert [f["feed"] for f in d["feeds"]] == ["product", "stock", "price", "sellthru", "actuals", "open_order"]
+    assert [f["feed"] for f in d["feeds"]] == ["product", "stock", "price", "sellthru", "actuals", "actuals_week", "open_order"]
 
 
 def test_only_staff_with_the_area(client):

@@ -24,6 +24,7 @@ Add an entry with every commit people would notice. Everything above the first
 - Nothing to upload any more: products, stock, cost, price levels, sales history and open orders come straight from NetSuite, and sell-through from the retailer files. Everything refreshes by itself every 15 minutes. "Data sources" shows where each comes from and when it last updated.
 - Order and purchase values are now in AUD at NetSuite's average landed cost (they were USD at buy price).
 - Products are grouped by their NetSuite item category, each group under a header line with its own totals, and there's a new Category filter on both the Forecast and Replenishment tabs. Products without a category in NetSuite are listed last under Uncategorised.
+- On a weekly cycle, a channel's sales-out panel now shows weeks (ending Sunday) instead of months, next to the weekly sell-through.
 - Lead times by brand came across. Start a new planning cycle to begin; cycles from the old tool were not moved.
 
 ## 2026-11-24 | Team view for senior PMs | brand_profit

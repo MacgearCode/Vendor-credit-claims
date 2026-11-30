@@ -787,7 +787,7 @@ function detailRow(r) {
   if (!d.channels.some(c => c.has_data)) {
     wrap.append(el("div", "detail-note", "No sell-through or sales history loaded for this SKU yet."));
   } else {
-    wrap.append(el("div", "detail-note", "Click a channel to see its weekly sell-through and monthly sales-out."));
+    wrap.append(el("div", "detail-note", `Click a channel to see its weekly sell-through and ${grainOf() === "week" ? "weekly" : "monthly"} sales-out.`));
   }
   td.append(wrap); tr.append(td); return tr;
 }
@@ -804,8 +804,9 @@ function channelDetailBox(d, ch) {
   }
   if (d.history_labels.length && ch.history.some(x => x)) {
     const b = el("div", "mini-block");
-    b.append(el("div", "mini-title", "Sales-out units / month (actual)"));
-    b.append(sparkTable(d.history_labels.map(m => m.slice(2)), ch.history));
+    const weekly = d.history_grain === "week";      // weekly cycles: weeks ending Sunday, newest first
+    b.append(el("div", "mini-title", weekly ? "Sales-out units / week (actual)" : "Sales-out units / month (actual)"));
+    b.append(sparkTable(weekly ? d.history_labels : d.history_labels.map(m => m.slice(2)), ch.history));
     box.append(b);
   }
   if (!box.children.length) box.append(el("div", "detail-note", "No sell-through or sales-out loaded for this channel."));
@@ -1233,6 +1234,7 @@ const FEED_META = {
   price: ["Price levels", "NetSuite price list (AUD) at each channel's price level — the level most of that channel's sales are on. SKUs without a price there use RRP."],
   sellthru: ["Sell-through (weekly)", "Retailer sell-through from the weekly files: units sold + retailer SOH per SKU × channel × week, latest 26 weeks."],
   actuals: ["Sales history", "NetSuite sales (net units, intercompany excluded) per SKU × channel × month, last 24 months."],
+  actuals_week: ["Sales history (weekly)", "The same NetSuite sales per SKU × channel × week (Mon–Sun, ending Sunday), last 26 complete weeks. Weekly cycles show these."],
   open_order: ["Open orders", "NetSuite open customer sales orders (not holding / internal) per SKU × channel. Shown as booked demand, not added to the buy calc."],
 };
 const escH = t => String(t).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]);
