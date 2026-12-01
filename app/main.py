@@ -35,7 +35,7 @@ from .security import (hash_password, hash_token, make_reset_token, sign,
                        unsign, verify_password)
 from . import (ageing, audit, bill_export, bill_service, field, gl_accounts, items, notify, open_orders, perms, promo_data,
                receipts, sales,
-               sales_explorer, sell_through, st_table, st_weekly, updates, warehouse, workflow)
+               sales_explorer, sell_through, st_table, st_weekly, teams, updates, warehouse, workflow)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 rebuild_reference_tables()   # drop legacy products/retailers so they rebuild country-scoped
@@ -139,9 +139,10 @@ COOKIE_MAX_AGE = 60 * 60 * 24 * 30          # 30 days
 RESET_TOKEN_TTL_MIN = int(os.environ.get("RESET_TOKEN_TTL_MIN", "45"))
 INVITE_TOKEN_TTL_MIN = int(os.environ.get("INVITE_TOKEN_TTL_MIN", str(7 * 24 * 60)))
 # paths reachable without a login (static assets, the login and set-password
-# pages, and the token-authenticated pricing sync endpoint that n8n posts to)
+# pages, the token-authenticated pricing sync endpoint that n8n posts to, and the
+# bearer-token Teams post that Windmill calls)
 _AUTH_EXEMPT_PREFIXES = ("/static", "/login", "/logout", "/set-password", "/forgot",
-                         "/admin/sync-pricing")
+                         "/admin/sync-pricing", "/internal/teams")
 
 
 class LegacyAdmin:
@@ -1630,6 +1631,43 @@ async def sync_pricing_endpoint(request: Request, db: Session = Depends(get_db))
         return JSONResponse({"error": "rows must be a list"}, status_code=400)
     prune = payload.get("prune", True)
     return JSONResponse(sync_pricing(db, country, rows, prune=bool(prune)))
+
+
+# ---- morning sales post to Teams, called by Windmill (app/teams.py) ----------
+@app.post("/internal/teams/daily-sales")
+def teams_daily_sales(request: Request, day: str = "", dry_run: bool = False):
+    """Post the home page's AU / NZ sales figures (as at the end of yesterday, no GP) to
+    the Teams Workflows webhook in TEAMS_SALES_WEBHOOK_URL.
+
+    Auth: `Authorization: Bearer <TEAMS_SALES_TOKEN>`; unset token = every call refused.
+    `?day=YYYY-MM-DD` reports as at that day instead of yesterday; `?dry_run=true`
+    returns the card without posting. Errors are non-2xx so the Windmill job fails loudly.
+    """
+    token = os.environ.get("TEAMS_SALES_TOKEN", "")
+    given = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+    if not token or not hmac.compare_digest(given.encode(), token.encode()):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    try:
+        asof = date.fromisoformat(day) if day else teams.as_of(sales_today())
+    except ValueError:
+        return JSONResponse({"error": "day must be YYYY-MM-DD"}, status_code=400)
+    try:
+        s = sales.summary(asof, False)          # margin=False: no GP in the post (user)
+        fresh = _sales_fresh()
+    except warehouse.WarehouseUnavailable as e:
+        return JSONResponse({"error": f"warehouse unavailable: {e}"}, status_code=503)
+    site = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/") or teams.SITE_URL
+    card = teams.build_card(s, asof, fresh, site)
+    if dry_run:
+        return JSONResponse({"as_of": asof.isoformat(), "posted": False, "card": card})
+    url = os.environ.get("TEAMS_SALES_WEBHOOK_URL", "")
+    if not url:
+        return JSONResponse({"error": "TEAMS_SALES_WEBHOOK_URL is not set"}, status_code=503)
+    try:
+        status = teams.post(url, card)
+    except Exception as e:                      # HTTPError / URLError / timeout
+        return JSONResponse({"error": f"Teams webhook failed: {e}"}, status_code=502)
+    return JSONResponse({"as_of": asof.isoformat(), "posted": True, "status": status})
 
 
 # ---- create promotion --------------------------------------------------------

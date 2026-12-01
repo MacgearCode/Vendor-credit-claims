@@ -46,6 +46,10 @@ services:
       # with the same X-Sync-Token. Unset = no email; admins get a link to copy instead.
       - N8N_RESET_WEBHOOK_URL=${N8N_RESET_WEBHOOK_URL:-}
       - N8N_WEBHOOK_TOKEN=${N8N_WEBHOOK_TOKEN:-}
+      # Morning sales post to Teams: the bearer token Windmill sends to
+      # /internal/teams/daily-sales, and the channel's Workflows webhook URL. Unset = no post.
+      - TEAMS_SALES_TOKEN=${TEAMS_SALES_TOKEN:-}
+      - TEAMS_SALES_WEBHOOK_URL=${TEAMS_SALES_WEBHOOK_URL:-}
     networks: [caddy]
     # no published ports — Caddy reaches it as http://claims:8000 on the shared network
 

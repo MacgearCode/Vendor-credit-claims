@@ -34,6 +34,12 @@ Add an entry with every commit people would notice. Everything above the first
 - Brand Profitability's PM filter now lists each senior PM's team, e.g. "Rachel Harris (team)": their own brands plus those of the PMs who report to them, with the team total. Picking one PM still shows just that PM's brands.
 - Teams follow the month: someone who joined a team in September counts in it from September on.
 
+## 2026-12-01 | Daily sales in Teams | sales | feature
+- Each morning at 8am a sales card posts to the Daily Sales Report (ANZ) chat in Teams: AU and NZ side by side, each in its own currency, never added together.
+- For the month, quarter to date and financial year to date: sales, change vs the same dates last year, and how you're tracking against target, with a coloured bar (green at or over target, amber within 10%, red more than 10% short). Quarter and year also show how much of the whole period's target is done and what we're on pace for.
+- A chart of the month's running total against last month, the same month last year and the target line, like the home page.
+- Figures run to the end of yesterday. On a Monday, "Fri–Sun" replaces "Yesterday" so the weekend sits with Friday. No GP is shown. "Open the report" goes to the site.
+
 ## 2026-12-01 | Home page: your own sales, and last month at a click | sales | feature
 - If you're an account manager or a product manager, the home page now opens on your own sales: "My accounts" (the retailers and brands you manage, as in Sales Explorer) or "My brands" (the brands you manage). Your targets, the charts and Who's driving follow. Switch to "All Macgear" any time; the page remembers your choice.
 - A "← November" button shows the page as last month closed: the finished month against its target, and the quarter and year to its last day. Handy in the first days of a month. "Back to December" returns.

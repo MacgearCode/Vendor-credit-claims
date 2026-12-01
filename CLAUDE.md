@@ -232,6 +232,40 @@ sell-through snapshot (last week's units, WoW, top 5) in their scope.
   change" chip is the newest NetSuite Last Modified in the data, read as
   **Brisbane** time (scheduled exports) and shown in Sydney time.
 
+**Morning sales post to Teams** (`app/teams.py` + `app/teams_chart.py`, route
+`POST /internal/teams/daily-sales`, `tests/test_teams.py`; built 2026-11-16, card redesigned and
+live 2026-12-01, user's requests). The home page's AU / NZ figures as an Adaptive Card posted to a
+Teams **Workflows** webhook (old Incoming Webhook connectors are retired). Windmill
+`f/sellthrough/teams_daily_sales` (`Sell Through/windmill/`, schedule `teams_daily_sales_0800`,
+every day 08:00 Sydney — after the :47 Zone export / :50 load) calls the route with
+`Authorization: Bearer <TEAMS_SALES_TOKEN>`; the route is in `_AUTH_EXEMPT_PREFIXES`
+(`/internal/teams`) and checks the token itself (constant-time; unset = always 401). It builds
+`sales.summary(as_of, margin=False)` — the home page's own code — and posts to
+`TEAMS_SALES_WEBHOOK_URL`. `?dry_run=true` returns the card, `?day=YYYY-MM-DD` reports another day.
+Errors are non-2xx (401 / 400 / 502 webhook / 503 warehouse or no URL) so the job emails aaron@.
+- **Where it posts (user, 2026-12-01):** the company group chat **Daily Sales Report (ANZ)**. The
+  Workflow is Aaron's ("Send webhook alerts to a chat"): trigger → For each attachment → "Post card
+  in a chat or channel" (Flow bot, Adaptive Card = `items('For_each')?['content']`). Changing the
+  destination = that step's Post in, in Power Automate; the URL stays. Workflows can NOT post to the
+  notes-to-self chat (`48:notes` → Graph "not a ChatThread"); test in "Chat with Flow bot".
+- **The card (user, 2026-12-01):** one AU | NZ row per section so the countries line up — month
+  (headline, vs LY, target line + bar, chart), FQ to date, FY to date (vs the target to the same day
+  + "x% of the full …, on pace for …"), Yesterday. Target status colours: Good ≥ 100%, Warning
+  ≥ 90%, Attention below; bars are coloured block-character TextRuns (coloured Columns rendered as
+  tall padded blocks). A finished month = actual vs target, a running month = pace vs target.
+  **Chart** = `teams_chart.month_chart`: the home page's cumulative month chart (this month area,
+  last month / same month LY dashed, straight target line) drawn with the stdlib only (3×
+  supersampled masks → RGBA PNG via zlib, transparent background), embedded as a `data:` URI,
+  legend as card text. ~5 KB per region; the whole card ~22 KB — Teams' card limit is ~28 KB, so no
+  more than one chart per region (a test checks the size).
+- **User decisions 2026-11-16:** figures as at the **end of yesterday** (a morning post would
+  otherwise show a near-empty "today" and ~$0 MTD on the 1st); "Yesterday" replaces "Today";
+  **Monday = Fri–Sun** in one figure; **no GP anywhere** (margin off, so it never enters the card);
+  every day. On the day after month end the month block reads "<Month> — full month". AU and NZ
+  never summed.
+- The webhook URL is a secret (anyone with it can post). It posts as the Workflow's Flow bot.
+  Only a chat whose members already have Sell-in $ should receive it.
+
 **Sales Explorer** (`app/sales_explorer.py`, `templates/sales_explorer.html`, built
 2026-10-15 to carry the core of the Power BI sales report). Revenue = home-page
 definition; **financial-year periods** (Apr–Mar): quick (today / yesterday / this week /
