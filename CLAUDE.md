@@ -236,14 +236,15 @@ sell-through snapshot (last week's units, WoW, top 5) in their scope.
 `POST /internal/teams/daily-sales`, `tests/test_teams.py`; built 2026-11-16, card redesigned and
 live 2026-12-01, user's requests). The home page's AU / NZ figures as an Adaptive Card posted to a
 Teams **Workflows** webhook (old Incoming Webhook connectors are retired). Windmill
-`f/sellthrough/teams_daily_sales` (`Sell Through/windmill/`, schedule `teams_daily_sales_0800`,
-every day 08:00 Sydney — after the :47 Zone export / :50 load) calls the route with
+`f/sellthrough/teams_daily_sales` (`Sell Through/windmill/`, schedule `teams_daily_sales_0700`,
+every day 07:00 Sydney = 9am NZ — after the :47 Zone export / :50 load) calls the route with
 `Authorization: Bearer <TEAMS_SALES_TOKEN>`; the route is in `_AUTH_EXEMPT_PREFIXES`
 (`/internal/teams`) and checks the token itself (constant-time; unset = always 401). It builds
 `sales.summary(as_of, margin=False)` — the home page's own code — and posts to
 `TEAMS_SALES_WEBHOOK_URL`. `?dry_run=true` returns the card, `?day=YYYY-MM-DD` reports another day.
 Errors are non-2xx (401 / 400 / 502 webhook / 503 warehouse or no URL) so the job emails aaron@.
-- **Where it posts (user, 2026-12-01):** the company group chat **Daily Sales Report (ANZ)**. The
+- **Where it posts (user, 2026-12-01):** the company group chat **Daily Sales Report (ANZ)**, LIVE
+  from 2026-12-01 (first post run by hand; schedule enabled at 07:00 Sydney / 9am NZ, user). The
   Workflow is Aaron's ("Send webhook alerts to a chat"): trigger → For each attachment → "Post card
   in a chat or channel" (Flow bot, Adaptive Card = `items('For_each')?['content']`). Changing the
   destination = that step's Post in, in Power Automate; the URL stays. Workflows can NOT post to the
