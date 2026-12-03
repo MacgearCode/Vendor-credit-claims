@@ -630,7 +630,7 @@ def home(request: Request, view: str = "", m: str = "", who: str = ""):
     2026-12-01), remembered in a cookie. m=prev = the sales panel as at the end of last
     month (for the first days of a month); open orders and sell-through stay current."""
     user = current_user(request)
-    caps = _caps(request)
+    caps = _screen_caps(request)
     brands, regions = _scope(request)
     views = _home_views(user)
     keys = [v["key"] for v in views]
@@ -899,6 +899,31 @@ def _caps(request: Request) -> set:
     return set(perms.CAP_KEYS) if user is None else perms.effective_caps(user)
 
 
+# Hide margin on screen (user, 2026-12-04): people with the margin capability often share
+# their screen, so the eye button in the top bar (_theme_btn.html) sets this cookie in their
+# browser and net profit drops off the on-screen pages. Presentation only: the capability is
+# unchanged, Excel downloads keep margin, and the nav still lists Brand Profitability.
+HIDE_MARGIN_COOKIE = "hide_margin"
+
+
+def margin_hidden(request: Request) -> bool:
+    return request.cookies.get(HIDE_MARGIN_COOKIE) == "1"
+
+
+def _screen_caps(request: Request) -> set:
+    """_caps for what is drawn on screen: without "margin" while it is hidden."""
+    caps = _caps(request)
+    return caps - {"margin"} if margin_hidden(request) else caps
+
+
+def margin_toggle(request: Request):
+    """For the top-bar eye button: None if the user has no margin to hide, else hidden?"""
+    return margin_hidden(request) if "margin" in _caps(request) else None
+
+
+templates.env.globals["margin_toggle"] = margin_toggle
+
+
 def _region(request: Request, wanted: str) -> tuple[str, list[str]]:
     """The requested region if the user may see it, else their first one."""
     _, regions = _scope(request)
@@ -928,6 +953,8 @@ def report_brand_profit(request: Request, region: str = "AU", fy: int | None = N
         return templates.TemplateResponse(request, "denied.html",
                                           {"tool": "Brand Profitability (needs the Margin capability)"},
                                           status_code=403)
+    if margin_hidden(request):
+        return templates.TemplateResponse(request, "margin_hidden.html", {})
     brands, _ = _scope(request)
     ctx = {"rep": None, "error": "", "regions": [], "can_edit": "brand_profit_settings" in _allowed(request)}
     try:
@@ -949,7 +976,7 @@ def report_brand_profit(request: Request, region: str = "AU", fy: int | None = N
 def report_brand_profit_gl(request: Request, region: str = "AU", fy: int | None = None, period: str = "",
                            brand: str = ""):
     """The freight / vendor-rebate GL lines behind one brand's figures."""
-    if "margin" not in _caps(request):
+    if "margin" not in _screen_caps(request):
         return JSONResponse({"error": "no access"}, status_code=403)
     brands, _ = _scope(request)
     if brands is not None and bp_data.calc.norm_brand(brand) not in {bp_data.calc.norm_brand(b) for b in brands}:
@@ -1167,7 +1194,7 @@ def report_item(request: Request, code: str, region: str = "", weeks: int = 26):
     brands, _ = _scope(request)
     region, regions = _region(request, region)
     weeks = weeks if weeks in (4, 13, 26, 52) else 26
-    caps = _caps(request)
+    caps = _screen_caps(request)
     try:
         h, d = items.item_for(code, brands, region, weeks, caps)
         board = items.leaderboard_for(brands, region) if h else None
@@ -1288,8 +1315,8 @@ def report_table_xlsx(request: Request, region: str = "", grain: str = "retailer
 # Macgear's own revenue: Sales Explorer access AND the sell_in_value capability (the
 # middleware checks the first; these routes check the second). Never vendors.
 def _sx_args(request: Request, region: str, p: str, fy: int, dims: str,
-             brand: str, rep: str, retailer: str, pm: str = ""):
-    caps = _caps(request)
+             brand: str, rep: str, retailer: str, pm: str = "", screen: bool = True):
+    caps = _screen_caps(request) if screen else _caps(request)
     if "sell_in_value" not in caps:
         return None
     region, regions = _region(request, region)
@@ -1299,7 +1326,9 @@ def _sx_args(request: Request, region: str, p: str, fy: int, dims: str,
          "rep": int(rep) if rep.lstrip("-").isdigit() else None,
          "retailer": retailer or None, "pm": pm.strip() or None}
     dl = [d for d in (dims or "retailer").split(",") if d in sales_explorer.DIMS]
-    return {"region": region, "regions": regions, "today": today, "code": p or "ytd",
+    # no period asked for -> the current month's pill (user, 2026-12-04; was year to date)
+    code = p or f"m{(today.month - 4) % 12 + 1}"
+    return {"region": region, "regions": regions, "today": today, "code": code,
             "fy": fy, "dims": dl, "f": f, "margin": "margin" in caps}
 
 
@@ -1310,8 +1339,17 @@ def _sx_denied(request):
 
 
 @app.get("/reports/sales", response_class=HTMLResponse)
-def report_sales(request: Request, region: str = "", p: str = "ytd", fy: int = 0, dims: str = "",
+def report_sales(request: Request, region: str = "", p: str = "", fy: int = 0, dims: str = "",
                  brand: str = "", rep: str = "", retailer: str = "", pm: str = ""):
+    # A fresh visit (nothing in the URL) opens on the person's own view (user, 2026-12-04),
+    # as home does: their accounts if they're a linked account manager, else their brands as
+    # a PM, else everything. Once the page has run, the URL carries the choice ("All"
+    # included), so a refresh keeps what they picked.
+    if not request.query_params:
+        view = next(iter(_home_views(current_user(request))), None)
+        if view and view["f"]:
+            rep = str(view["f"].get("rep", "") or "")
+            pm = view["f"].get("pm", "") or ""
     a = _sx_args(request, region, p, fy, dims, brand, rep, retailer, pm)
     if a is None:
         return _sx_denied(request)
@@ -1329,7 +1367,7 @@ def report_sales(request: Request, region: str = "", p: str = "ytd", fy: int = 0
 
 
 @app.get("/reports/sales/data")
-def report_sales_data(request: Request, region: str = "", p: str = "ytd", fy: int = 0,
+def report_sales_data(request: Request, region: str = "", p: str = "", fy: int = 0,
                       dims: str = "", brand: str = "", rep: str = "", retailer: str = "", pm: str = ""):
     a = _sx_args(request, region, p, fy, dims, brand, rep, retailer, pm)
     if a is None:
@@ -1342,9 +1380,9 @@ def report_sales_data(request: Request, region: str = "", p: str = "ytd", fy: in
 
 
 @app.get("/reports/sales/export.xlsx")
-def report_sales_xlsx(request: Request, region: str = "", p: str = "ytd", fy: int = 0,
+def report_sales_xlsx(request: Request, region: str = "", p: str = "", fy: int = 0,
                       dims: str = "", brand: str = "", rep: str = "", retailer: str = "", pm: str = ""):
-    a = _sx_args(request, region, p, fy, dims, brand, rep, retailer, pm)
+    a = _sx_args(request, region, p, fy, dims, brand, rep, retailer, pm, screen=False)
     if a is None:
         return _sx_denied(request)
     try:

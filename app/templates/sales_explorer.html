@@ -40,6 +40,13 @@
   .sx-tbl tr.tot td{font-weight:800;background:var(--r-card-2)}
   .sx-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:360px;display:inline-block;vertical-align:bottom}
   .sx-loading{opacity:.5;transition:opacity .15s}
+  .sx-head{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}
+  .sx-dial{flex:0 0 auto;display:flex;flex-direction:column;align-items:center}
+  .sx-dial svg{width:190px;max-width:100%}
+  .sx-dial .info{font-size:12.5px;color:var(--r-muted);line-height:1.6;text-align:center;margin-top:2px}
+  .sx-dial .info b{color:var(--r-ink);font-weight:700}
+  .sx-dial .st{display:inline-block;font-size:12px;font-weight:700;padding:2px 10px;border-radius:999px}
+  .sx-dial .st.ok{background:var(--r-pos-soft);color:var(--r-pos)} .sx-dial .st.behind{background:var(--r-warn-soft);color:var(--r-warn)}
   @media (max-width:900px){.sx-hero{grid-template-columns:1fr}.sx-quick{grid-template-columns:1fr 1fr}}
 </style>
 {% endblock %}
@@ -248,10 +255,11 @@
         "</div>";
       return;
     }
-    html += '<div class="sx-big">' + money(K.v, true) + "</div>" +
+    html += '<div class="sx-head"><div><div class="sx-big">' + money(K.v, true) + "</div>" +
       '<div class="r-meta">' + '<span class="r-chip ' + (K.growth >= 0 ? "pos" : "neg") + '">' + RPT.delta(K.growth).arrow + " " + gtxt(K.growth) + " vs LY</span>" +
       '<span class="r-chip">LY <b>&nbsp;' + money(K.ly) + "</b></span>" +
-      '<span class="r-chip">' + (K.v - K.ly >= 0 ? "+" : "−") + money(Math.abs(K.v - K.ly)) + "</span></div>" +
+      '<span class="r-chip">' + (K.v - K.ly >= 0 ? "+" : "−") + money(Math.abs(K.v - K.ly)) + "</span></div></div>" +
+      targetDial() + "</div>" +
       '<div class="r-stats" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));margin-top:14px">' +
       stat("Units", RPT.int(K.q), "") +
       (D.margin ? stat("Net profit" + (K.np_gl_missing && K.np_gl_missing.length ? " *" : ""), money(K.gp), K.gp_pct == null ? "—" : K.gp_pct.toFixed(1) + "% on gross" + (K.np_net_pct == null ? "" : " · " + K.np_net_pct.toFixed(1) + "% on net") +
@@ -268,7 +276,49 @@
     if (!K.t && T.full == null) return stat("Target", "—", "none shown for this period");
     var sub = K.to_t == null ? "" : '<span class="' + (K.to_t >= 100 ? "up" : "down") + '">' + K.to_t.toFixed(0) + "% of target</span>";
     if (T.full != null && Math.abs(T.full - K.t) > 1) sub += (sub ? " · " : "") + "period " + money(T.full);
-    return stat("Target" + (T.full != null && Math.abs(T.full - K.t) > 1 ? " to date" : ""), money(K.t), sub);
+    var running = T.full != null && Math.abs(T.full - K.t) > 1;
+    return stat("Target" + (running ? " to date" : ""), money(K.t), sub);
+  }
+  // The home page's target dial (user, 2026-12-04), over whatever period and filters are
+  // picked: % of the WHOLE period's target done. Scale runs to the target, pace or sales,
+  // whichever is highest, rounded up to the next step. Solid = sales so far, faded = where
+  // the period lands if sales keep pace with the target to date, tick = the target.
+  function targetDial() {
+    var K = D.kpis, full = D.targets.full;
+    if (!(full > 0)) return "";
+    var c = {ink: RPT.css("--r-ink"), muted: RPT.css("--r-muted"), track: RPT.css("--r-line-2"),
+             pos: RPT.css("--r-pos"), warn: RPT.css("--r-warn") || RPT.css("--r-amber")};
+    var running = K.t > 0 && Math.abs(full - K.t) > 1;
+    var pace = running ? K.v / K.t * full : null;
+    var top = Math.max(full, K.v, pace || 0), M = top >= 1e6 ? 1e6 : top >= 1e5 ? 1e5 : 1e4;
+    var max = Math.max(M, Math.ceil(top / M) * M);
+    function pt(v, r) {
+      var f = Math.max(0, Math.min(1, v / max)), a = Math.PI * (1 - f);
+      return [100 + r * Math.cos(a), 100 - r * Math.sin(a)];
+    }
+    function arc(v, colr, op) {
+      if (v <= 0) return "";
+      var e = pt(v, 80);
+      return '<path d="M20 100 A80 80 0 0 1 ' + e[0].toFixed(2) + " " + e[1].toFixed(2) + '" fill="none" stroke="' + colr +
+        '" stroke-width="16"' + (op ? ' opacity="' + op + '"' : "") + "/>";
+    }
+    var pct = K.v / full * 100, ahead = (pace == null ? K.v : pace) >= full, colr = ahead ? c.pos : c.warn;
+    var t1 = pt(full, 66), t2 = pt(full, 96), tl = pt(full, 112);
+    var svg = '<svg viewBox="-34 -16 268 136" role="img" aria-label="' + pct.toFixed(0) + "% of " + money(full) + ' target">' +
+      '<path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="' + c.track + '" stroke-width="16"/>' +
+      (pace != null && pace > K.v ? arc(pace, colr, 0.3) : "") + arc(K.v, colr) +
+      '<line x1="' + t1[0].toFixed(2) + '" y1="' + t1[1].toFixed(2) + '" x2="' + t2[0].toFixed(2) + '" y2="' + t2[1].toFixed(2) +
+        '" stroke="' + c.ink + '" stroke-width="3"/>' +
+      '<text x="' + tl[0].toFixed(1) + '" y="' + tl[1].toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + c.muted + '">Target</text>' +
+      '<text x="100" y="86" text-anchor="middle" font-size="26" font-weight="800" fill="' + c.ink + '">' + pct.toFixed(0) + "%</text>" +
+      '<text x="100" y="104" text-anchor="middle" font-size="11" fill="' + c.muted + '">of target</text>' +
+      '<text x="20" y="117" text-anchor="middle" font-size="10.5" fill="' + c.muted + '">0</text>' +
+      '<text x="180" y="117" text-anchor="middle" font-size="10.5" fill="' + c.muted + '">' + money(max) + "</text></svg>";
+    var left = full - K.v;
+    return '<div class="sx-dial" title="Solid = sales so far · faded = where the period lands at the current pace against target · tick = target">' + svg +
+      '<div class="info"><span class="st ' + (ahead ? "ok" : "behind") + '">' +
+      (K.v >= full ? "Target reached" : !running ? "Behind target" : ahead ? "On pace to beat target" : "Behind pace") + "</span><br>" +
+      "Target <b>" + money(full) + "</b> · " + (left > 0 ? money(left) + " to go" : money(-left) + " over") + "</div></div>";
   }
   function stat(l, v, s) { return '<div class="r-stat" style="box-shadow:none;padding:12px 14px"><div class="lbl">' + l + '</div><div class="val" style="font-size:22px">' + v + '</div><div class="sub">' + s + "</div></div>"; }
   function fmtDate(iso) { return iso ? RPT.wk(iso, true) : ""; }

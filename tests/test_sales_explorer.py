@@ -220,3 +220,38 @@ def test_my_sales_summary_follows_the_filter_and_drops_a_crumb_region(monkeypatc
     au = s["regions"]["AU"]
     assert au["mtd"]["value"] == 100 and au["mtd"]["target"] == 500 and au["mtd"]["gp"] == 40
     assert au["intercompany_mtd"] == 0
+
+
+def test_page_opens_on_the_current_month(client):
+    # no period in the URL -> the current month's pill, not year to date (user, 2026-12-04)
+    mk("admin", [], "boss@example.com")
+    as_(client, mk("user", ["sales", "sell_in", "sell_in_value"], "b@example.com"))
+    client.get("/reports/sales/data")
+    m = main.sales_today().month
+    assert client.calls[-1][1] == f"m{(m - 4) % 12 + 1}"
+    client.get("/reports/sales/data?p=ytd")
+    assert client.calls[-1][1] == "ytd"
+
+
+def _link(uid, rep=None, pm=None):
+    db = SessionLocal(); u = db.get(User, uid); u.ns_rep_id, u.pm_name = rep, pm; db.commit(); db.close()
+
+
+def test_fresh_visit_opens_on_the_persons_own_view(client):
+    # an account manager opens on their accounts, a PM on their brands; a URL with any
+    # settings (e.g. after picking "All") is left alone (user, 2026-12-04)
+    mk("admin", [], "boss@example.com")
+    am = mk("user", ["sales", "sell_in", "sell_in_value"], "am@example.com"); _link(am, rep=619)
+    as_(client, am)
+    client.get("/reports/sales")
+    assert client.calls[-1][5]["rep"] == 619 and client.calls[-1][5]["pm"] is None
+    client.get("/reports/sales?region=AU&p=m9&fy=2027&dims=retailer")
+    assert client.calls[-1][5]["rep"] is None                      # "All" picked
+    pm = mk("user", ["sales", "sell_in", "sell_in_value"], "pm@example.com"); _link(pm, pm="Dale Farnham")
+    as_(client, pm)
+    client.get("/reports/sales")
+    assert client.calls[-1][5]["pm"] == "Dale Farnham" and client.calls[-1][5]["rep"] is None
+    plain = mk("user", ["sales", "sell_in", "sell_in_value"], "x@example.com")
+    as_(client, plain)
+    client.get("/reports/sales")
+    assert client.calls[-1][5] == {"brand": None, "rep": None, "retailer": None, "pm": None}

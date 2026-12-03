@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Margin hidden{% endblock %}
+{% block content %}
+{# Brand Profitability while margin is hidden on this browser (user, 2026-12-04): the whole
+   page is margin, so it is held back until the user chooses to show it. #}
+<div class="card denied">
+  <h1>Margin is hidden</h1>
+  <p>Brand Profitability is all margin, and margin is hidden on this browser (for screen sharing).</p>
+  <p class="hint">Showing it turns margin back on across the site in this browser. Excel downloads always include it.</p>
+  <p><button type="button" class="btn" id="mhShow">Show margin</button> <a class="btn" href="/">Back to reports</a></p>
+</div>
+<script>
+document.getElementById('mhShow').addEventListener('click', function(){
+  document.cookie = 'hide_margin=; max-age=0; path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+  location.reload();
+});
+</script>
+{% endblock %}

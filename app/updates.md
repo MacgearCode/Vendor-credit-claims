@@ -14,6 +14,15 @@ st_weekly, field, ageing, items, st_table, sell_through, promos, vendor_bills) o
 Add an entry with every commit people would notice. Everything above the first
 "##" is ignored.
 
+## 2026-12-04 | Sales Explorer: target dial, and it opens on your month and your sales | sales | feature
+- A target dial now sits beside the big sales number, like the one on the home page: sales so far as a % of the whole period's target, whether you're on pace, and what's left to go. It follows whatever period and filters you pick.
+- The page now opens on the current month instead of year to date.
+- If you're an account manager or a product manager, it opens filtered to your accounts or your brands. Pick "All" any time; a refresh keeps what you picked.
+
+## 2026-12-04 | Hide margin while screen sharing | brand_profit
+- If you can see net profit, there's a new eye button in the top bar. Click it to hide net profit on the home page, Sales Explorer and Item Explorer; click it again to bring it back. Brand Profitability shows a "Margin is hidden" note with a Show button.
+- It's remembered in this browser only, and Excel downloads still include margin.
+
 ## 2026-11-30 | Brand Profitability settings: reinstate a deletion | brand_profit_settings
 - The Change log tab now has a Reinstate button on every deleted rate, PM, manual adjustment and GL account mapping. It puts the row back exactly as it was and logs that as its own change; it won't if the row would now overlap a newer one for the same customer / brand.
 

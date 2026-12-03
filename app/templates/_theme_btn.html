@@ -31,6 +31,30 @@
     </div>
     <p class="gl-note">Experimental · saved in this browser only</p>
   </div>
+  {# Hide margin on screen (user, 2026-12-04), only for users with the margin capability:
+     sets / clears the hide_margin cookie (main.margin_hidden) and reloads. Per browser. #}
+  {% set mh = margin_toggle(request) if request is defined else None %}
+  {% if mh is not none %}
+  <button type="button" class="tm-btn{{ ' on-light' if tm_on_light }}" data-margin-toggle="{{ '1' if mh else '0' }}" aria-pressed="{{ 'true' if mh else 'false' }}"
+          aria-label="{{ 'Show margin' if mh else 'Hide margin (for screen sharing)' }}" title="{{ 'Margin hidden on this browser · click to show' if mh else 'Hide margin (for screen sharing)' }}">
+    {% if mh %}
+    <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8" opacity=".55"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8" opacity=".55"/><path d="M4 20L20 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    {% else %}
+    <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
+    {% endif %}
+  </button>
+  <script>
+  document.querySelectorAll('[data-margin-toggle]').forEach(function(b){
+    if (b.dataset.mtBound) return; b.dataset.mtBound = '1';
+    b.addEventListener('click', function(){
+      var hide = b.getAttribute('data-margin-toggle') !== '1';
+      document.cookie = 'hide_margin=' + (hide ? '1; max-age=31536000' : '; max-age=0') +
+        '; path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
+      location.reload();
+    });
+  });
+  </script>
+  {% endif %}
   <button type="button" class="tm-btn{{ ' on-light' if tm_on_light }}" data-theme-toggle aria-label="Switch to dark mode" title="Light / dark mode">
     <svg class="tm-moon" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z" fill="currentColor"/></svg>
     <svg class="tm-sun" viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></g></svg>
