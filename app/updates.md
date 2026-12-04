@@ -14,6 +14,9 @@ st_weekly, field, ageing, items, st_table, sell_through, promos, vendor_bills) o
 Add an entry with every commit people would notice. Everything above the first
 "##" is ignored.
 
+## 2026-12-04 | PDF Bill Upload: Mova lines go to MDF accrual | vendor_bills
+- Mova lines on Amazon Advertising bills now use the item "MDF accrual - Mova Spacewalker Vendor" (account 22195 MDF Accrual - Mova Spacewalker). Twelve South and Adonit lines are unchanged (64060).
+
 ## 2026-12-04 | Sales Explorer: target dial, and it opens on your month and your sales | sales | feature
 - A target dial now sits beside the big sales number, like the one on the home page: sales so far as a % of the whole period's target, whether you're on pace, and what's left to go. It follows whatever period and filters you pick.
 - The page now opens on the current month instead of year to date.

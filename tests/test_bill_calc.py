@@ -72,7 +72,8 @@ def test_rows_are_item_lines_with_no_ap_or_gst_line():
 
     assert len(rows) == 3                        # one per brand, nothing else
     assert [r["Class"] for r in rows] == ["MOVA", "TWELVE SOUTH", "ADONIT"]
-    assert all(r["Item"] == bill_calc.ITEM for r in rows)
+    # MOVA -> MDF accrual item (22195); the other brands keep 64060 (user, 2026-12-04)
+    assert [r["Item"] for r in rows] == ["MDF accrual - Mova Spacewalker Vendor", bill_calc.ITEM, bill_calc.ITEM]
     assert all(r["Quantity"] == "1" for r in rows)
     # Rates are ex-tax and sum to the subtotal; NetSuite adds GST from the code.
     assert sum(Decimal(r["Rate"]) for r in rows) == Decimal("1001.31")

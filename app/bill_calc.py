@@ -38,6 +38,11 @@ TAX_CODE = "15"                   # NCT-AU, AU GST on purchases; internal id
 # No GST line: the tax code drives it. An explicit 16010 line gets taxed itself,
 # which inflated bill 432277HAPA26 to 1,211.59 against a PDF of 1,101.44.
 ITEM = "Marketing Promotion With Customers & Suppliers AU"
+# Per-brand item overriding ITEM (user, 2026-12-04): MOVA lines - including the fees and
+# residuals that fall to DEFAULT_BRAND - go to "MDF accrual - Mova Spacewalker Vendor"
+# (item 62791), which posts to 22195 MDF Accrual - Mova Spacewalker. Other brands stay
+# on ITEM (64060).
+BRAND_ITEM = {"MOVA": "MDF accrual - Mova Spacewalker Vendor"}
 
 # NCT-AU is a 10% code. If Amazon ever prints a different rate the code is no
 # longer the right one, so check rather than assume.
@@ -358,6 +363,7 @@ def rows_for(inv: Invoice, totals: dict[str, Decimal]) -> list[dict[str, str]]:
         rows.append({**base,
                      "Description": f"Amazon Advertising {BRAND_MEMO_LABEL[brand]} "
                                     f"{inv.period_label}",
+                     "Item": BRAND_ITEM.get(brand, ITEM),
                      "Class": brand,
                      "Department": BRAND_DEPARTMENT.get(brand, ""),
                      "Tax Code": TAX_CODE,
