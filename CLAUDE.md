@@ -29,16 +29,16 @@ warehouse host in the droplet `.env` broke the warm-up — compare the host, not
 | `/reports/items` | Item Explorer — search + leaderboards; `/reports/items/i/<code>` = one item | staff, vendors |
 | `/reports/table` | Sell-Through Table — the weekly workbook live; `/reports/table/export.xlsx` | staff, vendors |
 | `/reports/sell-through` | Sell-Through Dashboard (from `Sell Through/prototype/`) | staff, vendors |
-| `/reports/weekly` | Weekly Sell-Through — the consolidated weekly report, full screen | staff only |
+| `/reports/weekly` | Weekly Sell-Through — the consolidated weekly report, full screen | staff, vendors (2026-12-04) |
 | `/reports/field` | Field Activity — Mova reps from Repsly: dashboard, display compliance, feed, schedule, visits, reps, photos | staff only |
-| `/reports/ageing` | Inventory Ageing — NetSuite ageing report history; brand → product → location tree (LOCAL only so far) | staff only |
+| `/reports/ageing` | Inventory Ageing — NetSuite ageing report history; brand → product → location tree | staff; vendors units only (2026-12-05) |
 | `/updates` | What's new — the site's update log (`app/updates.md`) | everyone, filtered by area |
 | `/tools` | Tools landing (tools are also listed in the side menu) | staff |
 | `/promos` | Vendor Promos — promotional credit claims | sales, finance |
 | `/targets` | Targets — build sales targets on NetSuite actuals, commit the official set (Postgres `targets` schema) | staff with the area |
 | `/forecasting` | Forecasting — demand forecast per SKU × channel, buy suggestions, weekly replenishment (Postgres `forecasting` schema; LOCAL only, 2026-11-30) | staff with the area |
 | `/vendor-bills` | PDF Bill Upload — Amazon Advertising → NetSuite CSV | accounts |
-| `/reports/open-orders` | Open Orders — open sales order lines: value, picking lines, age, Top 10s, order / product list (LOCAL only) | staff with the area ($ needs Sell-in $) |
+| `/reports/open-orders` | Open Orders — open sales order lines: value, picking lines, age, Top 10s, order / product list (LOCAL only) | staff with the area ($ needs Sell-in $); vendors: unit totals by retailer × product |
 | `/reports/gl/mova`, `/reports/gl/anker` | GL Accounts — every posting on the PMs' balance-sheet accounts, balances + lines (live 2026-11-20) | staff with that group's area |
 | `/reports/brand-profit` | Brand Profitability — NP by PM / brand after rebates, freight, vendor rebates, MDF (LOCAL only) | staff with the area + Margin |
 | `/brand-profit/settings` | Brand Profitability settings — rates by month, PMs, freight / VR uploads, change log (LOCAL only) | staff with the area |
@@ -464,6 +464,12 @@ browser builds the tree.
   six bands = the old four on all 401,600 rows, view and summary give identical figures.
   **The code needs db/14 on the warehouse first** (missing columns = a page error, not "not loaded")
   — applied to the cluster 2026-11-10, so it can deploy.
+- **Vendors: units only (user, 2026-12-05 — company policy, no stock value to vendors; aged stock is a vendor
+  issue too).** `ageing` is in `VENDOR_AREAS`; for a vendor the route passes the payload through
+  `ageing.units_only` (every value slot overwritten with the matching units, ccy "units", 3PL / consignment
+  zeroed) so no $ leaves the server, and the page (`units_only` → JS `UNITS`) only changes wording: no
+  Measure switch, "units" everywhere, a units-only CSV (`csvUnits`). Brand scope in SQL as before.
+  Tests: `test_units_only_replaces_every_value_with_units`, `test_vendor_gets_units_only`.
 - **Brand and total rows are always the whole brand / region at the chosen location**; the
   List / Find filters only choose which products are listed. A product's location rows include any
   location it has left since 30 days ago, so they add up to the product (value, over 90, vs 30d).
@@ -490,6 +496,13 @@ SQL; **$ only with `sell_in_value`** (the SQL selects NULL otherwise). One cache
   card shows Holding apart. A **picking line** = one open order line. Age = days since the order date
   (Ship Date is NetSuite's default rolling forward — shown, never used to call an order late).
   Retailer = Sales Explorer's (customer group → head office → account).
+- **Vendors (user, 2026-12-04, Bonelk test account):** `open_orders` and `st_weekly` are in `VENDOR_AREAS`.
+  A vendor's Open Orders is its own page (`open_orders_vendor.html`, `open_orders.vendor_view`): customer
+  orders only, unit totals per retailer × product (open / ready to ship / back-ordered) — built server-side
+  from the money=False payload, so order numbers, accounts, POs, dates, holding / intercompany orders and $
+  never reach the browser. Item page card = `item_open_vendor` (by retailer); home card = `customer_only`;
+  the item header drops the PM name for vendors. Weekly: brand scope in SQL as before; sell-in units, Macgear
+  stock and PO ETAs only with the vendor's `sell_in` tick. Tests in `test_open_orders.py` / `test_st_weekly.py`.
 - **Ready to ship vs back-ordered (user, 2026-11-19 — "what can we invoice NOW", and don't prioritise a
   customer that is mostly back-ordered):** every open unit is committed (stock allocated: pickable /
   invoiceable now) or back-ordered — `quantity_committed + quantity_backordered = open_qty` on every

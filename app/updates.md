@@ -14,6 +14,10 @@ st_weekly, field, ageing, items, st_table, sell_through, promos, vendor_bills) o
 Add an entry with every commit people would notice. Everything above the first
 "##" is ignored.
 
+## 2026-12-05 | Weekly Sell-Through, Open Orders and Inventory Ageing for brand partners | st_weekly, open_orders, ageing
+- Brand partner accounts can now be given Weekly Sell-Through, Open Orders and Inventory Ageing, for their own brands only.
+- Partners see quantities only: no dollar values anywhere. Open Orders shows open, ready-to-ship and back-ordered units for each retailer and product. Inventory Ageing shows units on hand by age band.
+
 ## 2026-12-04 | User groups, and an easier Users page | admin | feature
 - Users can be put in a group (Admin → User groups) that gives them a ready-made set of reports, tools, extra data, brands and regions. Change the group and everyone in it changes too.
 - Any part can still be set differently for one person: tick "Set differently for this person" on their page.

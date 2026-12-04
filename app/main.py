@@ -791,6 +791,8 @@ def home(request: Request, view: str = "", m: str = "", who: str = ""):
         if "open_orders" in allowed:
             try:
                 oo = open_orders.for_user(brands, regions, "sell_in_value" in caps)
+                if perms.is_vendor(user):      # vendors: customer orders only (user, 2026-12-04)
+                    oo = open_orders.customer_only(oo)
                 ctx["oo"] = {"regions": open_orders.summary(oo), "money": oo["money"],
                              "as_at": _sydney_short((oo.get("as_at") or {}).get("loaded"))}
             except open_orders.NotLoaded:
@@ -919,28 +921,45 @@ def report_weekly_stores(request: Request, region: str = "", retailer: str = "",
 
 @app.get("/reports/ageing", response_class=HTMLResponse)
 def report_ageing(request: Request):
-    """Inventory ageing at cost — staff only (not in VENDOR_AREAS): it is
-    Macgear's own stock valuation. Scoped by brand and region in SQL."""
+    """Inventory ageing at cost, scoped by brand and region in SQL. Vendors (user,
+    2026-12-05) get units only: ageing.units_only overwrites every value with units
+    before the payload leaves the server (company policy: no stock value to vendors)."""
     brands, regions = _scope(request)
+    vendor = perms.is_vendor(current_user(request))
     data, error = None, ""
     try:
         data = ageing.for_user(brands, regions)
+        if vendor:
+            data = ageing.units_only(data)
     except ageing.NotLoaded:
         error = ("Inventory ageing isn't in the reporting warehouse yet. The daily NetSuite ageing report "
                  "has to be loaded there first (Sell Through/ageing_intake.py).")
     except warehouse.WarehouseUnavailable as e:
         error = _warehouse_error(e)
     return templates.TemplateResponse(request, "ageing.html", {
-        "data": data, "error": error, "regions": regions,
+        "data": data, "error": error, "regions": regions, "units_only": vendor,
         "items_link": "items" in _allowed(request)})
 
 
 @app.get("/reports/open-orders", response_class=HTMLResponse)
 def report_open_orders(request: Request, region: str = ""):
-    """Open sales orders — staff only (not in VENDOR_AREAS): Macgear's own customers'
-    orders. Brand / region scope in SQL; $ only with sell_in_value (NULL in SQL otherwise)."""
+    """Open sales orders. Brand / region scope in SQL; $ only with sell_in_value (NULL in SQL
+    otherwise). Vendors (user, 2026-12-04) get their own page: customer orders only, unit
+    totals by retailer x product — no order numbers, accounts, dates or $ reach them."""
     brands, _ = _scope(request)
     region, regions = _region(request, region)
+    if perms.is_vendor(current_user(request)):
+        vdata, error = None, ""
+        try:
+            vdata = open_orders.vendor_view(open_orders.for_user(brands, regions, False))
+        except open_orders.NotLoaded:
+            error = "Open orders aren't available yet."
+        except warehouse.WarehouseUnavailable as e:
+            error = _warehouse_error(e)
+        return templates.TemplateResponse(request, "open_orders_vendor.html", {
+            "data": vdata, "error": error, "regions": regions, "region": region,
+            "as_at": _sydney_short(((vdata or {}).get("as_at") or {}).get("loaded")),
+            "items_link": "items" in _allowed(request)})
     money = "sell_in_value" in _caps(request)
     data, error = None, ""
     try:
@@ -1365,15 +1384,19 @@ def report_item(request: Request, code: str, region: str = "", weeks: int = 26):
                                           {"message": f"No item {code} in your reports."}, status_code=404)
     img = _img_path(h["code"])
     oo = None
+    vendor = perms.is_vendor(current_user(request))
     if "open_orders" in _allowed(request):
         try:
-            oo = open_orders.item_open(open_orders.for_user(brands, regions, "sell_in_value" in caps),
-                                       h["code"], region)
+            data = open_orders.for_user(brands, regions, "sell_in_value" in caps)
+            # a vendor gets retailer totals, never order numbers or accounts (user, 2026-12-04)
+            oo = (open_orders.item_open_vendor(data, h["code"], region) if vendor
+                  else open_orders.item_open(data, h["code"], region))
         except (open_orders.NotLoaded, warehouse.WarehouseUnavailable):
             pass
     return templates.TemplateResponse(request, "item.html", {
         "oo": oo,
-        "h": {k: v for k, v in h.items() if k not in ("item_key", "ns_item_id")}, "d": d,
+        "h": {k: v for k, v in h.items()
+              if k not in ("item_key", "ns_item_id") and not (vendor and k == "pm")}, "d": d,
         "region": region, "regions": regions, "weeks": weeks, "caps": sorted(caps),
         "cur": "NZD" if region == "NZ" else "AUD", "rank": items.ranks(h["code"], h["brand"], board),
         "initials": "".join(w[0] for w in (h["name"] or "?").split()[:2]).upper(),

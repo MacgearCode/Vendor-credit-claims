@@ -43,7 +43,7 @@
 <section class="r-card">
   <div class="r-card-h" style="margin-bottom:4px">
     <div>
-      <p class="r-eyebrow">NetSuite Inventory Aging Report · at average cost</p>
+      <p class="r-eyebrow">NetSuite Inventory Aging Report · {{ "units on hand" if units_only else "at average cost" }}</p>
       <h2>Inventory Ageing</h2>
     </div>
     <div class="r-filters">
@@ -104,7 +104,7 @@
         <button type="button" data-show="5">Over 370</button>
       </span>
     </label>
-    <label>Measure
+    <label{% if units_only %} style="display:none"{% endif %}>Measure
       <span class="r-seg" id="agMeasure" role="group" aria-label="Measure">
         <button type="button" data-m="v" aria-pressed="true">Value</button>
         <button type="button" data-m="u">Units</button>
@@ -137,12 +137,14 @@
 <p class="r-note">
   <b>Source.</b> The daily NetSuite <i>Inventory Aging Report</i>: one row per item × location with 13 age buckets, rolled into
   0–90 / 91–120 / 121–180 / 181–240 / 241–370 / 370+ with no interpolation — the edges are NetSuite's and nothing is counted
-  twice ("over 120" is the last four bands). Values at average cost, not retail.<br>
+  twice ("over 120" is the last four bands).{% if units_only %} Every figure is units on hand.{% else %} Values at average cost, not retail.{% endif %}<br>
   <b>Age basis.</b> NetSuite ages stock from its arrival at its <i>current</i> location, so a transfer restarts the clock. Early-2026
   NZ stock looks young because Christchurch was emptied into Auckland; part of its rise from May is that stock ageing again.<br>
-  <b>Regions.</b> AU figures are AUD, NZ figures NZD — never added together.<br>
+{% if units_only %}  <b>Regions.</b> Australia and New Zealand are shown separately, never added together.<br>
+  <b>Excluded.</b> Third-party and consignment stock are in no figure.
+{% else %}  <b>Regions.</b> AU figures are AUD, NZ figures NZD — never added together.<br>
   <b>Excluded.</b> Warehouse 3PL (third-party) and consignment locations (AU6 Big W, Consignment NZ) are in no figure; both
-  are shown separately, in units. MOVA in the Melbourne and Auckland warehouses is Macgear's and is included.
+  are shown separately, in units. MOVA in the Melbourne and Auckland warehouses is Macgear's and is included.{% endif %}
 </p>
 {% endif %}
 {% endblock %}
@@ -153,8 +155,11 @@
 (function () {
   "use strict";
   var D = {{ data|tojson }}, ITEMS = {{ items_link|tojson }};
+  // Vendors (2026-12-05): the server already put units in every value slot, so the sums below
+  // run on units; this only changes the wording and formatting. No $ is in D for them.
+  var UNITS = {{ units_only|tojson }}, VW = UNITS ? "Units" : "Value";
   var R = D.regions[window.MG_REGION] ? window.MG_REGION : Object.keys(D.regions)[0];   // default country (My settings)
-  var S = {show: 1, m: "v", loc: "", q: "", key: "o", dir: -1, range: "0"};
+  var S = {show: 1, m: UNITS ? "u" : "v", loc: "", q: "", key: "o", dir: -1, range: "0"};
   var open = {};
   // Six bands; "the line" is the age the page measures against. S.show 0 = all stock
   // (measured at 90), 1..5 = over 90 / 120 / 180 / 240 / 370 - and the first band past
@@ -170,7 +175,7 @@
   var esc = RPT.esc, NF = new Intl.NumberFormat("en-AU");
   function num(n) { return n == null ? "—" : NF.format(Math.round(n)); }
   function cur() { return D.regions[R].ccy; }
-  function money(n, full) { return RPT.money(n, cur(), full !== false); }
+  function money(n, full) { return UNITS ? num(n) + (full === false ? "" : " units") : RPT.money(n, cur(), full !== false); }
   function longDate(iso) { return RPT.wk(iso, true); }
   function signed(n, fmt) { return (n > 0 ? "+" : n < 0 ? "−" : "") + fmt(Math.abs(n)); }
   // For aged stock, more is worse.
@@ -205,7 +210,7 @@
     if (later.length > 2) later = [180, 370];
         document.getElementById("agTiles").innerHTML =
       tile("Total stock <small>" + cur() + "</small>", money(now.tot, false),
-           '<b class="flat">' + signed(now.tot - was.tot, m0) + "</b> vs 30 days · " + num(now.units) + " units") +
+           '<b class="flat">' + signed(now.tot - was.tot, m0) + "</b> vs 30 days" + (UNITS ? "" : " · " + num(now.units) + " units")) +
       tile("Over " + N + " days", money(now.o, false), vs(now.o - was.o, m0)) +
       tile("Aged share <small>over " + N + "</small>", share.toFixed(1) + "%", '<b class="' + badGood(share - wshare) + '">' + signed(share - wshare, function (x) { return x.toFixed(1); }) + " pts</b> vs 30 days") +
       later.map(function (d) {
@@ -250,7 +255,7 @@
     var N = lday(), bands = [];
     for (var b = lf(); b < NB; b++) bands.push(b);
     document.getElementById("agBandsTitle").textContent = "Where the aged stock sits (" + cur() + ")";
-    document.getElementById("agBandsEyebrow").textContent = "Value past " + N + " days, by age band";
+    document.getElementById("agBandsEyebrow").textContent = VW + " past " + N + " days, by age band";
     bandsChart = RPT.chart(document.getElementById("agBands"), {
       labels: cal, xLabel: xl, tipLabel: tl,
       axis: function (v) { return RPT.compact(v); },
@@ -262,7 +267,7 @@
     document.getElementById("agBandsLegend").innerHTML = bands.map(function (b) {
       return '<span><i style="background:var(--ag-b' + b + ')"></i>' + BANDS[b] + " days</span>";
     }).join("");
-    document.getElementById("agShareHint").textContent = "Value over " + N + " days ÷ total stock value. Early 2026 is a " +
+    document.getElementById("agShareHint").textContent = (UNITS ? "Units over " + N + " days ÷ total units on hand" : "Value over " + N + " days ÷ total stock value") + ". Early 2026 is a " +
       "handful of point snapshots (gaps are drawn as straight lines); daily from 11 May.";
     var ser = [], leg = [], cols = {AU: "var(--r-accent)", NZ: "var(--r-amber)"};
     Object.keys(D.regions).forEach(function (rg) {
@@ -410,11 +415,35 @@
     document.querySelector("#agTable tbody").innerHTML = rows.join("");
     document.getElementById("agSum").textContent = NF.format(T.shown) + (T.shown === 1 ? " product" : " products") +
       " listed across " + T.brands.length + (T.brands.length === 1 ? " brand" : " brands") + " · " +
-      (S.m === "v" ? cur() + " at average cost" : "units");
+      (S.m === "v" && !UNITS ? cur() + " at average cost" : "units");
   }
 
   /* ---- CSV of what the table lists, product × location ---- */
+  function csvUnits() {           // vendors: units only
+    var T = LAST, N = lday(), out = [["Region", "Brand", "Product", "Description", "Location", "Total units"]
+      .concat(BANDS.map(function (b) { return b.replace("–", "-") + " days"; }),
+              ["Units over " + N, "Units over " + N + " 30 days ago", "Aged since (over " + N + ")"])];
+    T.brands.forEach(function (B) { B.list.forEach(function (P) { P.kids.forEach(function (L) {
+      var u = L.a.u;
+      out.push([R, B.name, P.name, P.desc, L.name, sum(u)].concat(u, [past(u), past(L.a.u30), P.since || ""]));
+    }); }); });
+    download(out);
+  }
+  function download(out) {
+    var NL = String.fromCharCode(10), CRLF = String.fromCharCode(13, 10), BOM = String.fromCharCode(0xFEFF);
+    var text = out.map(function (r) {
+      return r.map(function (c) {
+        var s = typeof c === "number" ? String(Math.round(c * 100) / 100) : String(c);
+        return (s.indexOf('"') >= 0 || s.indexOf(",") >= 0 || s.indexOf(NL) >= 0) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      }).join(",");
+    }).join(CRLF);
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([BOM + text], {type: "text/csv"}));
+    a.download = "inventory_ageing_units_" + R + "_" + D.ref.latest + ".csv";
+    document.body.appendChild(a); a.click(); a.remove();
+  }
   function csv() {
+    if (UNITS) return csvUnits();
     var T = LAST, N = lday(), out = [["Region", "Brand", "Product", "Description", "Location", "Location type",
       "Total " + cur()].concat(BANDS.map(function (b) { return b.replace("–", "-") + " " + cur(); }),
       ["Over " + N + " " + cur(), "Over " + N + " " + cur() + " 30 days ago", "Units", "Units over " + N,

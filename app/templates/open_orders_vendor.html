@@ -1,0 +1,121 @@
+{% extends "_rpt_base.html" %}
+{# Open Orders as a vendor sees it (user, 2026-12-04): customer orders only, unit totals by
+   retailer x product. No order numbers, accounts, dates or $ are sent to this page. #}
+{% block title %}Open Orders · Macgear Reporting{% endblock %}
+{% block pagename %}Open Orders{% endblock %}
+{% block home_href %}/reports/open-orders{% endblock %}
+
+{% block head %}
+<style>
+  .ov-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0 10px}
+  .ov-bar input[type=search]{min-width:240px}
+  #ovTable th[data-k]{cursor:pointer;user-select:none;white-space:nowrap}
+  #ovTable th[aria-sort=ascending]::after{content:" ▲";opacity:.7}
+  #ovTable th[aria-sort=descending]::after{content:" ▼";opacity:.7}
+  .r-stat.ready .val{color:var(--r-pos)}
+</style>
+{% endblock %}
+
+{% block content %}
+{% if error %}
+<div class="r-card"><p class="r-eyebrow">Open orders</p><h2 style="margin:0 0 8px">Not available</h2>
+  <p class="r-muted">{{ error }}</p></div>
+{% else %}
+{% set R = data.regions.get(region) %}
+<section class="r-card">
+  <div class="r-card-h" style="margin-bottom:4px">
+    <div>
+      <p class="r-eyebrow">Retailer orders Macgear hasn't shipped yet{% if as_at %} · as at {{ as_at }}{% endif %}</p>
+      <h2>Open Orders</h2>
+    </div>
+    {% if regions|length > 1 %}
+    <div class="r-filters"><div class="r-seg" role="group" aria-label="Region">
+      {% for r in regions %}<a role="button" aria-pressed="{{ 'true' if r == region else 'false' }}" href="?region={{ r }}" style="text-decoration:none">{{ 'Australia' if r == 'AU' else 'New Zealand' }}</a>{% endfor %}
+    </div></div>
+    {% endif %}
+  </div>
+  {% if R and R.rows %}
+  <div class="r-stats" style="grid-template-columns:repeat(4,1fr);margin-top:12px">
+    <div class="r-stat"><div class="lbl">Open units</div><div class="val">{{ '{:,}'.format(R.open) }}</div></div>
+    <div class="r-stat ready"><div class="lbl">Ready to ship now</div><div class="val">{{ '{:,}'.format(R.ready) }}</div>
+      <div class="sub">{{ (R.ready / R.open * 100)|round|int if R.open else 0 }}% of open units</div></div>
+    <div class="r-stat"><div class="lbl">Back-ordered</div><div class="val">{{ '{:,}'.format(R.backordered) }}</div>
+      <div class="sub">waiting on Macgear stock</div></div>
+    <div class="r-stat"><div class="lbl">Retailers · products</div><div class="val">{{ R.retailers }} · {{ R.products }}</div></div>
+  </div>
+
+  <div class="ov-bar">
+    <input type="search" id="ovFind" placeholder="Find a retailer, product or code…" aria-label="Find">
+    <span class="r-muted" id="ovCount"></span>
+  </div>
+  <div class="r-tablewrap" style="max-height:70vh">
+    <table class="r-table" id="ovTable">
+      <thead><tr>
+        <th class="l" data-k="text">Retailer</th><th class="l" data-k="text">Product</th><th class="l" data-k="text">Brand</th>
+        <th data-k="num">Open</th><th data-k="num">Ready to ship now</th><th data-k="num">Back-ordered</th>
+      </tr></thead>
+      <tbody>
+      {% for r in R.rows %}
+        <tr>
+          <td class="l" data-v="{{ r.retailer|lower }}"><b>{{ r.retailer }}</b></td>
+          <td class="l" data-v="{{ r.code|lower }}">
+            {% if items_link %}<a href="/reports/items/i/{{ r.code|urlencode }}?region={{ region }}">{{ r.code }}</a>{% else %}{{ r.code }}{% endif %}
+            <div class="pc">{{ r.desc }}</div></td>
+          <td class="l" data-v="{{ r.brand|lower }}">{{ r.brand }}</td>
+          <td data-v="{{ r.open }}"><b>{{ '{:,}'.format(r.open) }}</b></td>
+          <td data-v="{{ r.ready }}">{{ '{:,}'.format(r.ready) }}</td>
+          <td data-v="{{ r.backordered }}">{{ '{:,}'.format(r.backordered) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="r-muted" style="margin-top:12px">No open retailer orders for your brands in {{ 'Australia' if region == 'AU' else 'New Zealand' }}.</p>
+  {% endif %}
+</section>
+
+<p class="r-note">
+  Open = units retailers have ordered from Macgear that haven't shipped yet. Ready to ship now = units with
+  Macgear stock already allocated to them. Back-ordered = units waiting on stock to arrive. Retailer orders only;
+  Australia and New Zealand are never added together. Refreshed from NetSuite every 30 minutes.
+</p>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var t = document.getElementById("ovTable");
+  if (!t) return;
+  var body = t.tBodies[0], rows = Array.prototype.slice.call(body.rows), heads = t.tHead.rows[0].cells;
+  var find = document.getElementById("ovFind"), cnt = document.getElementById("ovCount");
+  var cur = {col: -1, dir: "asc"};
+  Array.prototype.forEach.call(heads, function (h, i) {
+    h.addEventListener("click", function () {
+      var num = h.getAttribute("data-k") === "num";
+      cur.dir = cur.col === i ? (cur.dir === "asc" ? "desc" : "asc") : (num ? "desc" : "asc");
+      cur.col = i;
+      rows.sort(function (a, b) {
+        var x = a.cells[i].getAttribute("data-v"), y = b.cells[i].getAttribute("data-v");
+        var c = num ? parseFloat(x) - parseFloat(y) : x.localeCompare(y, undefined, {numeric: true});
+        return cur.dir === "desc" ? -c : c;
+      });
+      rows.forEach(function (r) { body.appendChild(r); });
+      Array.prototype.forEach.call(heads, function (c) { c.removeAttribute("aria-sort"); });
+      h.setAttribute("aria-sort", cur.dir === "desc" ? "descending" : "ascending");
+    });
+  });
+  function filter() {
+    var q = find.value.trim().toLowerCase().split(/\s+/).filter(Boolean), n = 0;
+    rows.forEach(function (r) {
+      var text = r.textContent.toLowerCase(), ok = q.every(function (w) { return text.indexOf(w) >= 0; });
+      r.hidden = !ok; if (ok) n++;
+    });
+    cnt.textContent = n === rows.length ? rows.length + " lines" : n + " of " + rows.length + " lines";
+  }
+  find.addEventListener("input", filter);
+  filter();
+})();
+</script>
+{% endblock %}

@@ -64,6 +64,49 @@ def test_item_view_is_customer_figures_with_holding_listed():
     assert oo.item_open(oo.shape(ROWS, TODAY, True), "A1", "NZ")["rows"] == []
 
 
-def test_staff_only_area_on_its_own_path():
-    assert "open_orders" in perms.REPORT_KEYS and "open_orders" not in perms.VENDOR_AREAS
+def test_area_on_its_own_path_vendors_allowed():
+    assert "open_orders" in perms.REPORT_KEYS and "open_orders" in perms.VENDOR_AREAS   # 2026-12-04
     assert main._tool_for_path("/reports/open-orders") == "open_orders"
+
+
+# ---- vendors (user, 2026-12-04): customer orders only, unit totals by retailer x product ----
+from tests.test_sales_explorer import as_, client, mk  # noqa: E402,F401  (client is a fixture)
+
+NO_MONEY = [r[:13] + (None, None) + r[15:] for r in ROWS]
+
+
+def test_vendor_view_is_customer_unit_totals_by_retailer_and_product():
+    v = oo.vendor_view(oo.shape(NO_MONEY, TODAY, False))["regions"]["AU"]
+    assert {(r["retailer"], r["code"]): (r["open"], r["ready"], r["backordered"]) for r in v["rows"]} == {
+        ("JB HIFI", "A1"): (2, 2, 0), ("JB HIFI", "B2"): (1, 0, 1), ("Harvey Norman", "A1"): (5, 0, 5)}
+    assert v["open"] == 8 and v["ready"] == 2 and v["backordered"] == 6 and v["retailers"] == 2
+    flat = repr(v)
+    for secret in ("SO1", "SO2", "SO3", "SO4", "Holding", "MacGear NZ", "store", "PO"):
+        assert secret not in flat                     # no orders, accounts, POs, holding or intercompany
+    i = oo.item_open_vendor(oo.shape(NO_MONEY, TODAY, False), "a1", "AU")
+    assert i["vendor"] and i["qty"] == 7 and i["committed"] == 2 and i["holding"] == 0
+    assert [r["retailer"] for r in i["rows"]] == ["Harvey Norman", "JB HIFI"]
+    assert "SO" not in repr(i)
+
+
+def test_customer_only_drops_other_classes_for_the_home_card():
+    s = oo.summary(oo.customer_only(oo.shape(NO_MONEY, TODAY, False)))["AU"]
+    assert s["units"] == 8 and s["holding_units"] == 0 and s["holding_ready_units"] == 0
+
+
+def test_vendor_page_never_gets_money_or_order_numbers(client, monkeypatch):
+    asked = []
+
+    def fake(brands, regions, money):
+        asked.append((brands, money))
+        return oo.shape(ROWS if money else NO_MONEY, TODAY, money)
+    monkeypatch.setattr(main.open_orders, "for_user", fake)
+    mk("admin", [], "boss@example.com")
+    as_(client, mk("vendor", ["open_orders", "sell_in", "sell_in_value"], "v@anker.example"))
+    r = client.get("/reports/open-orders?region=AU")
+    assert r.status_code == 200 and asked[-1] == (["ANKER"], False)
+    assert "Harvey Norman" in r.text and "Ready to ship now" in r.text
+    for secret in ("SO1", "SO3", "Holding Orders", "MacGear NZ", "JB HIFI store", "$", "200.00"):
+        assert secret not in r.text.split("<main", 1)[-1], secret
+    as_(client, mk("vendor", ["items"], "nooo@anker.example"))
+    assert client.get("/reports/open-orders").status_code == 403

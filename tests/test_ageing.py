@@ -100,9 +100,37 @@ def test_staff_without_the_area_are_refused(client):
     assert client.get("/reports/ageing").status_code == 403
 
 
-def test_vendor_never_reaches_it_even_if_ticked(client):
+# Vendors (user, 2026-12-05): units only — every value slot carries units, so no $ leaves the server.
+VSERIES = [(D4, "AU", 100.5, 12.25, 8, 3, 2, 1, 10, 1, 1, 1, 0, 1)]
+VLINES = [(D4, "AU", "A1", "Item A", "MOVA", "W", "Warehouse", 80.75, 6, 4, 3, 2, 1, 8, 1, 0, 1, 0, 1),
+          (D2, "AU", "A1", "Item A", "MOVA", "W", "Warehouse", 0, 30.5, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0)]
+
+
+def test_units_only_replaces_every_value_with_units():
+    full = ageing.shape(["AU"], VSERIES, [(D4, "AU", True, 500, 3)], VLINES, [], DATES)
+    v = ageing.units_only(full)["regions"]["AU"]
+    assert v["ccy"] == "units"
+    for i in range(6):
+        assert v["series"][f"v{i}"] == v["series"][f"u{i}"] == full["regions"]["AU"]["series"][f"u{i}"]
+    line, = v["lines"]
+    assert line == ["A1", "W", 8, 1, 0, 1, 0, 1, 8, 1, 0, 1, 0, 1, 0, 3, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0]
+    assert v["tpl"]["units"] == [0.0] * 4 and v["con"]["skus"] == 0     # other parties' stock dropped
+    assert full["regions"]["AU"]["lines"][0][2] == 80.75                 # the cached payload is untouched
+    for money in ("100.5", "12.25", "80.75", "30.5", "AUD"):
+        assert money not in json.dumps(ageing.units_only(full))
+
+
+def test_vendor_gets_units_only(client, monkeypatch):
+    seen = []
+    monkeypatch.setattr(ageing, "for_user", lambda b, r: seen.append(b) or ageing.shape(r, VSERIES, [], VLINES, [], DATES))
     mk("admin", [], "boss@example.com")
     as_(client, mk("vendor", ["ageing", "items"], "mova@example.com"))
+    r = client.get("/reports/ageing")
+    assert r.status_code == 200 and seen[-1] == ["MOVA"]
+    for money in ("100.5", "80.75", "AUD", "Report · at average cost", "Values at average cost"):
+        assert money not in r.text, money
+    assert "var UNITS = true" in r.text and "units on hand" in r.text
+    as_(client, mk("vendor", ["items"], "noageing@example.com"))
     assert client.get("/reports/ageing").status_code == 403
 
 

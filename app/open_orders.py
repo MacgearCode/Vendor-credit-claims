@@ -124,6 +124,54 @@ def for_user(brands, regions, money: bool) -> dict:
     return warehouse.cached(key, lambda: build(brands, regions, money), ttl=TTL)
 
 
+def customer_only(data: dict) -> dict:
+    """The payload cut to real customer orders (vendors, user 2026-12-04): holding,
+    intercompany and internal orders are dropped, along with their lines."""
+    out = {k: v for k, v in data.items() if k != "regions"}
+    out["regions"] = {}
+    for rg, R in data["regions"].items():
+        orders = [o for o in R["orders"] if o["cls"] == "customer"]
+        keep = {o["doc"] for o in orders}
+        out["regions"][rg] = {"orders": orders, "items": R["items"],
+                              "lines": [ln for ln in R["lines"] if ln[0] in keep]}
+    return out
+
+
+def vendor_view(data: dict) -> dict:
+    """What a vendor sees (user, 2026-12-04): customer orders only, as unit totals per
+    retailer x product. No order numbers, accounts, POs, dates or $ leave the server."""
+    data = customer_only(data)
+    out = {"as_at": data.get("as_at"), "regions": {}}
+    for rg, R in data["regions"].items():
+        retailer = {o["doc"]: o["retailer"] for o in R["orders"]}
+        agg = {}
+        for doc, ix, qty, committed, backordered, _a, _r in R["lines"]:
+            a = agg.setdefault((retailer[doc], ix), [0.0, 0.0, 0.0])
+            a[0] += qty
+            a[1] += committed
+            a[2] += backordered
+        rows = [{"retailer": ret, "code": R["items"][ix][0], "desc": R["items"][ix][1],
+                 "brand": R["items"][ix][2], "open": round(a[0]), "ready": round(a[1]),
+                 "backordered": round(a[2])}
+                for (ret, ix), a in agg.items()]
+        rows.sort(key=lambda r: (r["retailer"], -r["open"], r["code"]))
+        out["regions"][rg] = {
+            "rows": rows, "open": sum(r["open"] for r in rows), "ready": sum(r["ready"] for r in rows),
+            "backordered": sum(r["backordered"] for r in rows),
+            "retailers": len({r["retailer"] for r in rows}), "products": len({r["code"] for r in rows})}
+    return out
+
+
+def item_open_vendor(data: dict, code: str, region: str) -> dict:
+    """One item's open customer orders by retailer, for a vendor's Item Explorer page."""
+    rows = [r for r in vendor_view(data)["regions"].get(region, {"rows": []})["rows"]
+            if r["code"].upper() == code.upper()]
+    rows.sort(key=lambda r: -r["open"])
+    return {"vendor": True, "money": False, "rows": rows,
+            "qty": sum(r["open"] for r in rows), "committed": sum(r["ready"] for r in rows),
+            "backordered": sum(r["backordered"] for r in rows), "retailers": len(rows), "holding": 0}
+
+
 def summary(data: dict) -> dict:
     """Home-page figures per region: customer demand only, holding orders apart."""
     out = {}

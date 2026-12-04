@@ -46,11 +46,11 @@ AREA_LABELS = {"sales": "Sales Explorer (needs Sell-in $)",
                "st_table": "Sell-Through Table",
                "st_weekly": "Weekly Sell-Through (consolidated report)",
                "field": "Field Activity (reps, display compliance)",
-               "ageing": "Inventory Ageing (Macgear stock at cost)",
+               "ageing": "Inventory Ageing (Macgear stock at cost; vendors see units only)",
                "promos": "Vendor Promos", "vendor_bills": "PDF Bill Upload",
                "targets": "Targets (prepare and commit sales targets)",
                "brand_profit": "Brand Profitability (needs Margin)",
-               "open_orders": "Open Orders (what customers are waiting on; $ needs Sell-in $)",
+               "open_orders": "Open Orders (what customers are waiting on; $ needs Sell-in $; vendors see unit totals by retailer)",
                "gl_mova": "GL Accounts — Mova (recoverables, MDF accruals)",
                "gl_anker": "GL Accounts — Anker / Eufy / Soundcore (recoverables, claims, CMF accruals)",
                "brand_profit_settings": "Brand Profitability settings (edit rebates, MDF, targets, PMs)",
@@ -65,7 +65,10 @@ CAP_LABELS = {"sell_in": "Sell-in units & Macgear stock (quantities only)",
 # own costs and claims; Macgear's sales $ and margin are commercial — a vendor
 # gets quantities only, never either of those, even if ticked
 # even if it is ticked.
-VENDOR_AREAS = ["sell_through", "items", "st_table"]
+# Weekly Sell-Through and Open Orders added 2026-12-04 (user): a vendor sees quantities only,
+# and Open Orders as customer-order totals by retailer x product (no order numbers).
+# Inventory Ageing added 2026-12-05 (user): units only for vendors, never value.
+VENDOR_AREAS = ["sell_through", "items", "st_table", "st_weekly", "open_orders", "ageing"]
 VENDOR_CAPS = ["sell_in"]
 
 ROLES = ["admin", "user", "vendor"]

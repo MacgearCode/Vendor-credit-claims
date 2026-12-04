@@ -194,6 +194,27 @@ def build(brands: list[str] | None, regions: list[str]) -> dict:
     return shape(regions, series_rows, tpl_rows, line_rows, run_rows, dates)
 
 
+def units_only(data: dict) -> dict:
+    """The payload as a vendor gets it (user, 2026-12-05: company policy, no stock value to
+    vendors). Every value slot is overwritten with the matching units, so the page's own
+    sums and charts run on units and no $ figure reaches the browser; 3PL / consignment
+    (other parties' stock) are dropped. ccy becomes "units"."""
+    out = {k: v for k, v in data.items() if k != "regions"}
+    out["regions"] = {}
+    for rg, R in data["regions"].items():
+        s = R["series"]
+        series = {f"v{i}": list(s[f"u{i}"]) for i in range(NB)}
+        series.update({f"u{i}": list(s[f"u{i}"]) for i in range(NB)})
+        lines = []
+        for ln in R["lines"]:
+            now_u, d30_u = ln[2 + NB:2 + 2 * NB], ln[2 + 3 * NB:2 + 4 * NB]
+            lines.append([ln[0], ln[1], *now_u, *now_u, *d30_u, *d30_u])
+        z = [0.0] * len(data["dates"])
+        out["regions"][rg] = {"ccy": "units", "series": series, "lines": lines, "skus": R["skus"],
+                              "tpl": {"units": list(z), "skus": 0}, "con": {"units": list(z), "skus": 0}}
+    return out
+
+
 def for_user(brands: list[str] | None, regions: list[str]) -> dict:
     key = ("ageing", tuple(sorted(brands)) if brands is not None else None, tuple(regions))
     return warehouse.cached(key, lambda: build(brands, regions), ttl=TTL)

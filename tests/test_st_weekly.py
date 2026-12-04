@@ -145,11 +145,21 @@ def test_staff_without_the_area_are_refused(client):
     assert client.get("/reports/weekly/data.json").status_code == 403
 
 
-def test_vendors_never_reach_it(client):
+def test_vendors_get_it_scoped_to_their_brands_quantities_only(client, monkeypatch):
+    """Vendors may have Weekly Sell-Through (user, 2026-12-04): their brands only; sell-in
+    units + Macgear stock only with the sell_in tick, and never a $ capability."""
+    seen = []
+    monkeypatch.setattr(st_weekly, "for_user", lambda b, r, si: seen.append((b, si)) or {"rows": []})
     mk("admin", [], "boss@example.com")
     as_(client, mk("vendor", ["st_weekly", "items"], "anker@example.com", ["ANKER"]))
+    assert client.get("/reports/weekly").status_code == 200
+    assert client.get("/reports/weekly/data.json").status_code == 200
+    assert seen[-1] == (["ANKER"], False)
+    as_(client, mk("vendor", ["st_weekly", "sell_in", "sell_in_value", "margin"], "bonelk@example.com", ["BONELK"]))
+    client.get("/reports/weekly/data.json")
+    assert seen[-1] == (["BONELK"], True)
+    as_(client, mk("vendor", ["items"], "noweekly@example.com", ["ANKER"]))
     assert client.get("/reports/weekly").status_code == 403
-    assert client.get("/reports/weekly/data.json").status_code == 403
 
 
 # ---- store level ----------------------------------------------------------------
