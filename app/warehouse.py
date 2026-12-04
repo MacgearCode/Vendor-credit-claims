@@ -220,12 +220,16 @@ def watch(probe, prefixes: tuple, drop_first: tuple = ()):
 
 
 def expire(prefixes: tuple) -> int:
-    """Mark matching entries stale (they keep serving until rebuilt)."""
+    """Mark matching entries stale (they keep serving until rebuilt). Stale = just past
+    their TTL, NOT built at 0: an entry older than MAX_STALE_SEC counts as missing, so a
+    0 made everyone who opened the page right after a NetSuite load wait for the whole
+    rebuild (user, 2026-12-04: "slow after syncing") instead of seeing the last numbers."""
     n = 0
+    now = time.time()
     with _lock:
         for k, e in _cache.items():
             if k and isinstance(k[0], str) and k[0].startswith(prefixes):
-                e.built = 0.0
+                e.built = min(e.built, now - e.ttl - 1)
                 n += 1
     return n
 

@@ -1,0 +1,206 @@
+{% extends "_rpt_base.html" %}
+{# My settings (user, 2026-12-04), opened from the profile button at the foot of the rail.
+   "Reports" choices are saved on the account (User.prefs via main.user_prefs) so they follow
+   the person to any computer; "Appearance" switches are per browser, the same ones as the
+   top bar (localStorage theme / palette / glass, hide_margin cookie), gathered here. #}
+{% block title %}My settings · Macgear Reporting{% endblock %}
+{% block pagename %}My settings{% endblock %}
+{% block head %}
+<style>
+  .st-wrap{max-width:860px;margin:0 auto}
+  .st-head{display:flex;align-items:center;gap:16px;margin:4px 0 20px}
+  .st-av{flex:none;width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    font-size:20px;font-weight:800;background:var(--r-accent-soft);color:var(--r-accent)}
+  .st-head h1{margin:0;font-size:26px;font-weight:800;letter-spacing:-.02em}
+  .st-head p{margin:2px 0 0;color:var(--r-muted);font-size:13.5px}
+  .st-card{margin-bottom:16px}
+  .st-card h2{margin:0 0 2px;font-size:17px;font-weight:800}
+  .st-card > .sub{margin:0 0 14px;color:var(--r-muted);font-size:13px}
+  .st-row{display:grid;grid-template-columns:220px 1fr;gap:8px 20px;align-items:center;padding:12px 0;border-top:1px solid var(--r-line)}
+  .st-row:first-of-type{border-top:0}
+  .st-row .lbl b{display:block;font-size:14px}
+  .st-row .lbl span{display:block;font-size:12.5px;color:var(--r-muted);margin-top:2px;line-height:1.4}
+  .st-opts{display:flex;gap:8px;flex-wrap:wrap}
+  .st-opts label{position:relative}
+  .st-opts input{position:absolute;opacity:0;pointer-events:none}
+  .st-opts span{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--r-line-2);border-radius:999px;padding:7px 14px;
+    font-size:13.5px;font-weight:600;color:var(--r-ink-2);cursor:pointer;background:transparent}
+  .st-opts input:checked + span{background:var(--r-accent);border-color:var(--r-accent);color:#fff}
+  .st-opts input:focus-visible + span{outline:2px solid var(--r-accent);outline-offset:2px}
+  .st-opts i{width:14px;height:14px;border-radius:50%;display:inline-block}
+  .st-actions{display:flex;gap:10px;align-items:center;margin-top:14px}
+  .st-msg{padding:10px 14px;border-radius:10px;font-weight:600;font-size:13.5px;margin-bottom:14px}
+  .st-msg.ok{background:var(--r-pos-soft);color:var(--r-pos)} .st-msg.err{background:var(--r-warn-soft);color:var(--r-warn)}
+  .st-list{display:flex;flex-wrap:wrap;gap:6px}
+  .st-pw{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  .st-pw label{font-size:12.5px;color:var(--r-muted);display:flex;flex-direction:column;gap:5px}
+  .st-pw .r-input{width:100%;box-sizing:border-box}
+  @media (max-width:700px){.st-row{grid-template-columns:1fr}.st-pw{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+
+{% block content %}
+{% set who = (me.name or me.email) if me else "" %}
+{% set initials = (who.split()[0][0] ~ (who.split()[1][0] if who.split()|length > 1 else ""))|upper if who else "?" %}
+<div class="st-wrap">
+  <div class="st-head">
+    <span class="st-av">{{ initials }}</span>
+    <div>
+      <h1>{{ who or "My settings" }}</h1>
+      <p>{% if real %}{{ me.email }}{% if me.company %} · {{ me.company }}{% endif %} · {{ {'admin': 'Administrator', 'vendor': 'Vendor', 'user': 'Staff'}.get(me.role, me.role) }}{% else %}Signed in without a personal account — choices below are for this browser only.{% endif %}</p>
+    </div>
+  </div>
+
+  {% if ok == "saved" %}<div class="st-msg ok">Saved. Reports will open this way from now on.</div>{% endif %}
+  {% if ok == "password" %}<div class="st-msg ok">Your password has been changed.</div>{% endif %}
+  {% if err == "account" %}<div class="st-msg err">These settings need a personal account — ask an admin to set one up for you.</div>{% endif %}
+
+  {% if real and (regions|length > 1 or views) %}
+  <form class="r-card st-card" method="post" action="/settings">
+    <h2>Reports</h2>
+    <p class="sub">Saved on your account, so they follow you to any computer.</p>
+    {% if regions|length > 1 %}
+    <div class="st-row">
+      <div class="lbl"><b>Default country</b><span>Reports with an Australia / New Zealand switch open on this one.</span></div>
+      <div class="st-opts" role="radiogroup" aria-label="Default country">
+        {% for r in regions %}
+        <label><input type="radio" name="region" value="{{ r }}" {{ 'checked' if r == (region or regions[0]) }}><span>{{ 'Australia' if r == 'AU' else 'New Zealand' }}</span></label>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+    {% if views %}
+    <div class="st-row">
+      <div class="lbl"><b>Home page sales</b><span>Whose sales the home page opens on. Picking a tab on the home page changes this too.</span></div>
+      <div class="st-opts" role="radiogroup" aria-label="Home page sales">
+        {% set cur_view = prefs.get('home_view') if prefs.get('home_view') in views|map(attribute='key')|list else views[0].key %}
+        {% for v in views %}
+        <label><input type="radio" name="home_view" value="{{ v.key }}" {{ 'checked' if v.key == cur_view }}><span>{{ v.label }}</span></label>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+    <div class="st-actions"><button class="r-btn" type="submit">Save</button></div>
+  </form>
+  {% endif %}
+
+  <section class="r-card st-card">
+    <h2>Appearance</h2>
+    <p class="sub">For this browser only — the same switches as the top bar. Changes apply straight away.</p>
+    <div class="st-row">
+      <div class="lbl"><b>Theme</b></div>
+      <div class="st-opts" role="radiogroup" aria-label="Theme">
+        <label><input type="radio" name="st_theme" value="light"><span>Light</span></label>
+        <label><input type="radio" name="st_theme" value="dark"><span>Dark</span></label>
+      </div>
+    </div>
+    <div class="st-row">
+      <div class="lbl"><b>Colour</b></div>
+      <div class="st-opts" role="radiogroup" aria-label="Colour">
+        <label><input type="radio" name="st_palette" value=""><span><i style="background:#1f8fff"></i>Blue</span></label>
+        <label><input type="radio" name="st_palette" value="teal"><span><i style="background:#0d9488"></i>Teal</span></label>
+        <label><input type="radio" name="st_palette" value="violet"><span><i style="background:#7c3aed"></i>Violet</span></label>
+      </div>
+    </div>
+    <div class="st-row">
+      <div class="lbl"><b>Glass look</b><span>Frosted, see-through panels. Fine-tune it with the glass button in the top bar.</span></div>
+      <div class="st-opts" role="radiogroup" aria-label="Glass look">
+        <label><input type="radio" name="st_glass" value="0"><span>Off</span></label>
+        <label><input type="radio" name="st_glass" value="1"><span>On</span></label>
+      </div>
+    </div>
+    {% if margin %}
+    <div class="st-row">
+      <div class="lbl"><b>Net profit on screen</b><span>Hide it while you share your screen. Excel downloads still include it.</span></div>
+      <div class="st-opts" role="radiogroup" aria-label="Net profit on screen">
+        <label><input type="radio" name="st_margin" value="0" {{ 'checked' if not margin_toggle(request) }}><span>Show</span></label>
+        <label><input type="radio" name="st_margin" value="1" {{ 'checked' if margin_toggle(request) }}><span>Hide</span></label>
+      </div>
+    </div>
+    {% endif %}
+  </section>
+
+  {% if real %}
+  <section class="r-card st-card">
+    <h2>Your access</h2>
+    <p class="sub">What your account can see. Ask an admin if something's missing.</p>
+    <div class="st-row">
+      <div class="lbl"><b>Countries</b></div>
+      <div class="st-list">{% for r in regions %}<span class="r-chip">{{ 'Australia' if r == 'AU' else 'New Zealand' }}</span>{% endfor %}</div>
+    </div>
+    <div class="st-row">
+      <div class="lbl"><b>Brands</b></div>
+      <div class="st-list">{% if brands is none %}<span class="r-chip">All brands</span>{% else %}{% for b in brands %}<span class="r-chip">{{ b }}</span>{% else %}<span class="r-muted">None</span>{% endfor %}{% endif %}</div>
+    </div>
+    <div class="st-row">
+      <div class="lbl"><b>Reports &amp; tools</b></div>
+      <div class="st-list">{% for r in reports + tools %}<a class="r-chip" href="{{ r.href }}" style="text-decoration:none">{{ r.title }}</a>{% else %}<span class="r-muted">None yet</span>{% endfor %}</div>
+    </div>
+  </section>
+
+  <form class="r-card st-card" id="password" method="post" action="/settings/password" autocomplete="on">
+    <h2>Password</h2>
+    <p class="sub">At least 10 characters. Forgotten your current one? Sign out and use “Forgot password” on the sign-in page.</p>
+    {% if err == "current" %}<div class="st-msg err">That isn't your current password.</div>{% endif %}
+    {% if err == "short" %}<div class="st-msg err">Use at least 10 characters.</div>{% endif %}
+    {% if err == "match" %}<div class="st-msg err">The two new passwords don't match.</div>{% endif %}
+    <input type="text" name="username" value="{{ me.email }}" autocomplete="username" hidden>
+    <div class="st-pw">
+      <label>Current password<input class="r-input" type="password" name="current" autocomplete="current-password" required></label>
+      <label>New password<input class="r-input" type="password" name="password" autocomplete="new-password" minlength="10" required></label>
+      <label>New password again<input class="r-input" type="password" name="confirm" autocomplete="new-password" minlength="10" required></label>
+    </div>
+    <div class="st-actions"><button class="r-btn" type="submit">Change password</button></div>
+  </form>
+  {% endif %}
+
+  <div class="st-actions" style="margin:6px 0 30px">
+    {% if me %}<a class="r-btn ghost" href="/logout" style="text-decoration:none">Sign out</a>{% endif %}
+    <a class="r-btn ghost" href="/updates" style="text-decoration:none">What's new</a>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  "use strict";
+  var root = document.documentElement;
+  function pick(name, value) {
+    var el = document.querySelector('input[name="' + name + '"][value="' + value + '"]');
+    if (el) el.checked = true;
+  }
+  function on(name, fn) {
+    document.querySelectorAll('input[name="' + name + '"]').forEach(function (el) {
+      el.addEventListener("change", function () { if (el.checked) fn(el.value); });
+    });
+  }
+  // theme: the same localStorage key every shell reads in <head>
+  pick("st_theme", root.getAttribute("data-theme") === "dark" ? "dark" : "light");
+  on("st_theme", function (v) {
+    if (v === "dark") root.setAttribute("data-theme", "dark"); else root.removeAttribute("data-theme");
+    try { localStorage.setItem("theme", v); } catch (e) {}
+  });
+  // palette
+  pick("st_palette", root.getAttribute("data-palette") || "");
+  on("st_palette", function (v) {
+    if (v) root.setAttribute("data-palette", v); else root.removeAttribute("data-palette");
+    try { if (v) localStorage.setItem("palette", v); else localStorage.removeItem("palette"); } catch (e) {}
+  });
+  // glass: glass.js keeps {on, bg, op, ...} in localStorage "glass" and applies it at load
+  pick("st_glass", root.hasAttribute("data-glass") ? "1" : "0");
+  on("st_glass", function (v) {
+    var g = {}; try { g = JSON.parse(localStorage.getItem("glass") || "{}") || {}; } catch (e) {}
+    g.on = v === "1";
+    try { localStorage.setItem("glass", JSON.stringify(g)); } catch (e) {}
+    location.reload();
+  });
+  // hide margin: the same cookie as the eye button in the top bar
+  on("st_margin", function (v) {
+    document.cookie = "hide_margin=" + (v === "1" ? "1; max-age=31536000" : "; max-age=0") +
+      "; path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
+    location.reload();
+  });
+})();
+</script>
+{% endblock %}

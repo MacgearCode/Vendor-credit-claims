@@ -49,7 +49,7 @@
     <div class="r-filters">
       {% if regions|length > 1 %}
       <div class="r-seg" id="agRegion" role="group" aria-label="Region">
-        {% for r in regions %}<button type="button" data-region="{{ r }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ 'Australia' if r == 'AU' else 'New Zealand' }}</button>{% endfor %}
+        {% for r in regions %}<button type="button" data-region="{{ r }}" aria-pressed="{{ 'true' if r == (pref_region(request) or regions[0]) else 'false' }}">{{ 'Australia' if r == 'AU' else 'New Zealand' }}</button>{% endfor %}
       </div>
       {% endif %}
       <span class="r-chip" id="agAsAt"></span>
@@ -153,7 +153,7 @@
 (function () {
   "use strict";
   var D = {{ data|tojson }}, ITEMS = {{ items_link|tojson }};
-  var R = Object.keys(D.regions)[0];
+  var R = D.regions[window.MG_REGION] ? window.MG_REGION : Object.keys(D.regions)[0];   // default country (My settings)
   var S = {show: 1, m: "v", loc: "", q: "", key: "o", dir: -1, range: "0"};
   var open = {};
   // Six bands; "the line" is the age the page measures against. S.show 0 = all stock

@@ -260,14 +260,7 @@
     var a = e.target.closest && e.target.closest('a[href^="/reports/items/i/"]');
     if (a) prefetch(a.getAttribute("href"));
   }, {passive: true});
-  function busy() { document.documentElement.classList.add("r-busy"); }
-  document.addEventListener("click", function (e) {
-    var a = e.target.closest && e.target.closest("a[href]");
-    if (a && !a.target && !e.ctrlKey && !e.metaKey && !e.shiftKey && a.origin === location.origin &&
-        a.getAttribute("href").charAt(0) !== "#" && !a.hasAttribute("download") && a.pathname.slice(-5) !== ".xlsx") busy();
-  });
-  document.addEventListener("submit", busy);
-  window.addEventListener("pageshow", function () { document.documentElement.classList.remove("r-busy"); });
+  // the loading bar while the next page loads now lives in _sidenav.html (every page)
 
   window.RPT = {esc: esc, int: int, compact: compact, money: money, pct: pct, delta: delta, wk: wk,
     initials: initials, spark: spark, chart: chart, searchBox: searchBox, itemUrl: itemUrl,

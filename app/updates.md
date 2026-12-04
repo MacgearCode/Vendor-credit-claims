@@ -14,6 +14,16 @@ st_weekly, field, ageing, items, st_table, sell_through, promos, vendor_bills) o
 Add an entry with every commit people would notice. Everything above the first
 "##" is ignored.
 
+## 2026-12-04 | My settings | | feature
+- Click your name at the bottom of the side menu to open My settings.
+- Choose your default country: reports with an Australia / New Zealand switch open on it, on any computer you sign in from. You can still switch on the page.
+- Also there: which sales the home page opens on, the look of the site (light / dark, colour, glass), what your account can see, and changing your password.
+
+## 2026-12-04 | Pages show when they're loading, and load faster after new data
+- A thin bar runs across the top of the screen from the moment you click until the next page arrives, so you know something is happening.
+- Right after new sales data comes in, pages show the last numbers straight away while the new ones are prepared, instead of making you wait.
+- After an update to the site, your own home page is prepared in advance, so the first visit is quicker.
+
 ## 2026-12-04 | New site menu: a floating rail, reports grouped | | feature
 - The menu now floats down the left edge as a strip of icons. Hover an icon to see its reports and click one to go straight there; the arrow at the top opens the full menu with names.
 - Reports are grouped: Sales reporting (Sales Explorer, Item Explorer, Open Orders), Sell-through reporting (table, weekly, dashboard) and Product reporting (Inventory Ageing, Brand Profitability, GL Accounts). Tools and Admin are as before.

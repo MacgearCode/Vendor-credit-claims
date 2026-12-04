@@ -208,11 +208,7 @@ table.r-table{border-collapse:separate;border-spacing:0;width:100%;font-size:13p
 .r-banner{padding:12px 16px;border-radius:12px;background:var(--r-warn-soft);color:var(--r-warn);font-weight:600;font-size:13.5px}
 .r-loading{opacity:.55;pointer-events:none;transition:opacity .15s}
 
-/* thin progress bar while the next page loads (rpt.js adds .r-busy) */
-html.r-busy::before{content:"";position:fixed;top:0;left:0;height:3px;z-index:200;width:100%;
-  background:linear-gradient(90deg,transparent,var(--r-accent),transparent);background-size:40% 100%;
-  background-repeat:no-repeat;animation:r-busy 1s linear infinite}
-@keyframes r-busy{from{background-position:-40% 0}to{background-position:140% 0}}
+/* the loading bar while the next page loads: .pg-bar in sidenav.css (every page) */
 
 @media (max-width:900px){
   .r-cols-2{grid-template-columns:1fr}

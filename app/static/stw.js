@@ -864,7 +864,8 @@
       var v = sumP(r[4], N - 6, N - 1);
       if (v) siAll6[r[0] + ":" + r[1]] = (siAll6[r[0] + ":" + r[1]] || 0) + v;
     });
-    if (REG.indexOf(S.mk) < 0) S.mk = REG.indexOf("AU") >= 0 ? "AU" : REG[0];   // AU first; no ANZ (user, 2026-10-20)
+    // the person's default country (My settings), else AU first; no ANZ (user, 2026-10-20)
+    if (REG.indexOf(S.mk) < 0) S.mk = REG.indexOf(window.MG_REGION) >= 0 ? window.MG_REGION : REG.indexOf("AU") >= 0 ? "AU" : REG[0];
     if ([0, 13, 26, 52].indexOf(S.per) < 0) S.per = 13;
     if (!D.sell_in) S.si = "rep";
   }

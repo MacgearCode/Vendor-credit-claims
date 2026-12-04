@@ -138,3 +138,27 @@ def test_a_failing_probe_changes_nothing():
     warehouse.watch(lambda: (_ for _ in ()).throw(RuntimeError("down")), ("x",))
     assert warehouse.check_watches() == []
     warehouse._watches.clear()
+
+
+def test_new_data_serves_the_last_numbers_while_rebuilding():
+    """A watch firing (new NetSuite load) must not make the next visitor wait for the
+    rebuild: the entry is stale, served at once, and rebuilt behind the scenes."""
+    gate, calls = threading.Event(), []
+
+    def build():
+        calls.append(1)
+        if len(calls) > 1:
+            gate.wait(2)
+        return len(calls)
+
+    warehouse.cached(("sales_x",), build, ttl=3600)
+    assert warehouse.expire(("sales_",)) == 1
+    t0 = time.time()
+    assert warehouse.cached(("sales_x",), build, ttl=3600) == 1     # old value, no wait
+    assert time.time() - t0 < 0.5
+    gate.set()
+    for _ in range(50):
+        if warehouse._cache[("sales_x",)].value == 2:
+            break
+        time.sleep(0.02)
+    assert warehouse._cache[("sales_x",)].value == 2

@@ -91,6 +91,7 @@
     </div>
     {% endif %}
     <div class="sn-actions">
+      <a href="/settings">My settings</a>
       {% if me %}<a href="/logout" class="sn-signout">Sign out</a>{% endif %}
     </div>
   </div>
@@ -120,17 +121,48 @@
   </div>
   <div class="nr-foot">
     {% if upd_latest %}<a href="/updates" class="nr-item nr-new {{ 'on' if here == '/updates' }}" data-latest="{{ upd_latest }}" title="What's new"><span class="nr-ic">{{ ic("new") }}<span class="sn-dot" hidden></span></span><span class="nr-lbl">What's new</span></a>{% endif %}
-    {% if me %}
-    <div class="nr-group nr-me">
-      <button type="button" class="nr-item nr-head" aria-expanded="false" title="{{ who }}"><span class="nr-ic nr-avatar">{{ initials }}</span><span class="nr-lbl nr-who"><b>{{ who }}</b>{% if me.company %}<small>{{ me.company }}</small>{% endif %}</span></button>
-      <div class="nr-sub nr-sub-up"><p class="nr-subtitle">{{ who }}</p><a href="/logout">Sign out</a></div>
-    </div>
-    {% endif %}
+    {# the profile button opens My settings (sign out is there too) — user, 2026-12-04 #}
+    <a href="/settings" class="nr-item nr-me {{ 'on' if here == '/settings' }}" title="My settings{{ ' · ' ~ who if who }}"><span class="nr-ic nr-avatar">{{ initials }}</span><span class="nr-lbl nr-who"><b>{{ who or "My settings" }}</b><small>My settings</small></span></a>
   </div>
 </nav>
 
+<div class="pg-bar" id="pgBar" aria-hidden="true"></div>
+<script>window.MG_REGION = {{ pref_region(request)|tojson }};   // default country (My settings), "" = page default</script>
 <script>
 (function(){
+  // ---- loading bar: from a click / submit until the next page arrives (sidenav.css .pg-bar).
+  // Shown after 120ms so instant pages don't flash it; skipped for new tabs, downloads,
+  // in-page anchors and anything a page's own script already handled (defaultPrevented).
+  // Gives up after 25s in case the click was a download that never leaves the page.
+  var pg=document.getElementById('pgBar'), pgT=null, pgStop=null;
+  function pgStart(){
+    clearTimeout(pgT); clearTimeout(pgStop);
+    pgT=setTimeout(function(){
+      pg.className='pg-bar'; void pg.offsetWidth; pg.className='pg-bar on';
+      pgStop=setTimeout(pgEnd, 25000);
+    }, 120);
+  }
+  function pgEnd(){
+    clearTimeout(pgT); clearTimeout(pgStop);
+    if(pg.classList.contains('on')){ pg.className='pg-bar done'; setTimeout(function(){ pg.className='pg-bar'; }, 500); }
+  }
+  function isFile(path){ return /\.(xlsx|xls|csv|pdf|zip)$/i.test(path); }
+  document.addEventListener('click', function(e){
+    if(e.defaultPrevented || e.button!==0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    var a=e.target.closest && e.target.closest('a[href]');
+    if(!a || (a.target && a.target!=='_self') || a.hasAttribute('download') || a.origin!==location.origin) return;
+    var h=a.getAttribute('href');
+    if(h.charAt(0)==='#' || (a.pathname===location.pathname && a.search===location.search && a.hash) || isFile(a.pathname)) return;
+    pgStart();
+  });
+  document.addEventListener('submit', function(e){
+    var f=e.target;
+    if(e.defaultPrevented || (f.target && f.target!=='_self') || f.hasAttribute('data-no-busy')) return;
+    var act=f.getAttribute('action')||''; if(isFile(act.split('?')[0])) return;
+    pgStart();
+  });
+  window.addEventListener('pageshow', pgEnd);       // incl. coming back with the Back button
+
   var drawer=document.getElementById('snDrawer'), overlay=document.getElementById('snOverlay');
   if(!drawer) return;
   var root=document.documentElement;

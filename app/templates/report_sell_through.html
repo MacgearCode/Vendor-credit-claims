@@ -522,7 +522,7 @@
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
 
   // ---------- state ----------
-  var state = { region: REGIONS[0], brand: "", weekIndex: WEEKS - 1, range: Math.min(26, WEEKS), metric: "units", sort: "units", dir: -1, query: "" };
+  var state = { region: REGIONS.indexOf(window.MG_REGION) >= 0 ? window.MG_REGION : REGIONS[0], brand: "", weekIndex: WEEKS - 1, range: Math.min(26, WEEKS), metric: "units", sort: "units", dir: -1, query: "" };
   function R() { return DATA.regions[state.region]; }
   Array.prototype.forEach.call(document.querySelectorAll("#regionSeg button"), function (b) {
     var r = b.getAttribute("data-region");

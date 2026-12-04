@@ -207,6 +207,9 @@ class User(Base):
     # and/or a product manager's name as Brand Profitability holds it. NULL = not linked.
     ns_rep_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     pm_name: Mapped[str | None] = mapped_column(String, nullable=True)
+    # The person's own choices from My settings (user, 2026-12-04), JSON: {"region": "NZ",
+    # "home_view": "pm"}. NULL / a missing key = the site default. See main.user_prefs.
+    prefs: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class AuthEvent(Base):

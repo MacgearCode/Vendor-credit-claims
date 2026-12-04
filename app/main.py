@@ -216,7 +216,7 @@ _TOOL_PATHS = [
 
 
 # Paths every signed-in user, vendors included, may open without an area.
-_VENDOR_OPEN_PATHS = ("/", "/updates")
+_VENDOR_OPEN_PATHS = ("/", "/updates", "/settings", "/settings/password")
 
 
 def _tool_for_path(path: str) -> str | None:
@@ -281,6 +281,96 @@ def current_user(request: Request):
 
 templates.env.globals["current_user"] = current_user
 templates.env.globals["perms"] = perms
+
+
+# ---- My settings (user, 2026-12-04) ----------------------------------------------
+# Per person, saved on their account (User.prefs, JSON) so they follow them to any
+# computer: default country and which view the home page opens on. Appearance (light /
+# dark, palette, glass, hide margin) stays per browser as before; the page just gathers
+# those switches in one place. Opened from the profile button at the foot of the rail.
+def user_prefs(user) -> dict:
+    try:
+        p = json.loads(getattr(user, "prefs", None) or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return p if isinstance(p, dict) else {}
+
+
+def _save_prefs(user_id: int, **changes) -> None:
+    """Merge changes into the person's prefs; a None / "" value removes the key."""
+    db = SessionLocal()
+    try:
+        u = db.get(User, user_id)
+        if u is None:
+            return
+        p = user_prefs(u)
+        for k, v in changes.items():
+            if v in (None, ""):
+                p.pop(k, None)
+            else:
+                p[k] = v
+        u.prefs = json.dumps(p, sort_keys=True) if p else None
+        db.commit()
+    finally:
+        db.close()
+
+
+def pref_region(request: Request) -> str:
+    """The person's default country if they may see it, else "" (pages keep their own)."""
+    p = user_prefs(current_user(request)).get("region")
+    return p if p in _scope(request)[1] else ""
+
+
+templates.env.globals["pref_region"] = pref_region
+
+
+@app.get("/settings", response_class=HTMLResponse)
+def settings_page(request: Request, ok: str = "", err: str = ""):
+    user = current_user(request)
+    brands, regions = _scope(request)
+    p = user_prefs(user)
+    return templates.TemplateResponse(request, "settings.html", {
+        "me": user, "real": bool(getattr(user, "id", None)), "prefs": p,
+        "regions": regions, "region": p.get("region") if p.get("region") in regions else "",
+        "views": [{"key": v["key"], "label": v["label"]} for v in _home_views(user)],
+        "brands": brands, "reports": nav_reports(request), "tools": nav_tools(request),
+        "margin": "margin" in _caps(request), "ok": ok, "err": err})
+
+
+@app.post("/settings")
+async def settings_save(request: Request):
+    user = current_user(request)
+    if not getattr(user, "id", None):
+        return RedirectResponse("/settings?err=account", status_code=303)
+    form = await request.form()
+    _, regions = _scope(request)
+    region = form.get("region", "")
+    keys = [v["key"] for v in _home_views(user)]
+    view = form.get("home_view", "")
+    _save_prefs(user.id, region=region if region in regions else None,
+                home_view=view if view in keys else None)
+    return RedirectResponse("/settings?ok=saved", status_code=303)
+
+
+@app.post("/settings/password")
+async def settings_password(request: Request, db: Session = Depends(get_db)):
+    user = current_user(request)
+    if not getattr(user, "id", None):
+        return RedirectResponse("/settings?err=account", status_code=303)
+    form = await request.form()
+    u = db.get(User, user.id)
+    cur, pw, confirm = form.get("current", ""), form.get("password", ""), form.get("confirm", "")
+    if not (u and u.password_hash and verify_password(cur, u.password_hash)):
+        audit.log(db, "password_change_failed", request, user=u, detail="wrong current password")
+        return RedirectResponse("/settings?err=current#password", status_code=303)
+    if len(pw) < 10:
+        return RedirectResponse("/settings?err=short#password", status_code=303)
+    if pw != confirm:
+        return RedirectResponse("/settings?err=match#password", status_code=303)
+    u.password_hash = hash_password(pw)
+    db.commit()
+    audit.log(db, "password_changed", request, user=u)
+    return RedirectResponse("/settings?ok=password#password", status_code=303)
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -655,7 +745,8 @@ def home(request: Request, view: str = "", m: str = "", who: str = ""):
     brands, regions = _scope(request)
     views = _home_views(user)
     keys = [v["key"] for v in views]
-    chosen = view if view in keys else request.cookies.get("home_view", "")
+    saved = user_prefs(user).get("home_view")
+    chosen = view if view in keys else (saved if saved in keys else request.cookies.get("home_view", ""))
     chosen = chosen if chosen in keys else (keys[0] if keys else "")
     f = next((v["f"] for v in views if v["key"] == chosen), None)
     # admins (and local runs with sign-in off) can see the page as any account manager / PM
@@ -708,6 +799,8 @@ def home(request: Request, view: str = "", m: str = "", who: str = ""):
         ctx["sales_error"] = _warehouse_error(e)
     resp = templates.TemplateResponse(request, "home.html", ctx)
     if view and view in keys:
+        if getattr(user, "id", None) and view != saved:
+            _save_prefs(user.id, home_view=view)          # My settings shows the same choice
         resp.set_cookie("home_view", view, max_age=365 * 24 * 3600, httponly=True, samesite="lax",
                         secure=request.url.scheme == "https")
     return resp
@@ -946,9 +1039,13 @@ templates.env.globals["margin_toggle"] = margin_toggle
 
 
 def _region(request: Request, wanted: str) -> tuple[str, list[str]]:
-    """The requested region if the user may see it, else their first one."""
+    """The requested region if the user may see it, else their default country from My
+    settings (user, 2026-12-04), else their first one (Australia)."""
     _, regions = _scope(request)
-    return (wanted if wanted in regions else regions[0]), regions
+    if wanted in regions:
+        return wanted, regions
+    pref = user_prefs(current_user(request)).get("region")
+    return (pref if pref in regions else regions[0]), regions
 
 
 def _warehouse_error(e) -> str:
@@ -966,7 +1063,7 @@ def _bp_args(request: Request, region: str, fy: int | None, period: str):
 
 
 @app.get("/reports/brand-profit", response_class=HTMLResponse)
-def report_brand_profit(request: Request, region: str = "AU", fy: int | None = None, period: str = "",
+def report_brand_profit(request: Request, region: str = "", fy: int | None = None, period: str = "",
                         pm: str = ""):
     """PM -> brand -> customer net profit, the CYA workbook's method. Needs the margin capability
     (route-checked) on top of the brand_profit area; staff only."""
@@ -994,7 +1091,7 @@ def report_brand_profit(request: Request, region: str = "AU", fy: int | None = N
 
 
 @app.get("/reports/brand-profit/gl.json")
-def report_brand_profit_gl(request: Request, region: str = "AU", fy: int | None = None, period: str = "",
+def report_brand_profit_gl(request: Request, region: str = "", fy: int | None = None, period: str = "",
                            brand: str = ""):
     """The freight / vendor-rebate GL lines behind one brand's figures."""
     if "margin" not in _screen_caps(request):
@@ -1009,7 +1106,7 @@ def report_brand_profit_gl(request: Request, region: str = "AU", fy: int | None 
 
 
 @app.get("/reports/brand-profit/export.xlsx")
-def report_brand_profit_xlsx(request: Request, region: str = "AU", fy: int | None = None, period: str = "",
+def report_brand_profit_xlsx(request: Request, region: str = "", fy: int | None = None, period: str = "",
                              pm: str = ""):
     if "margin" not in _caps(request):
         return JSONResponse({"error": "no access"}, status_code=403)
@@ -1023,7 +1120,7 @@ def report_brand_profit_xlsx(request: Request, region: str = "AU", fy: int | Non
 
 
 @app.get("/brand-profit/settings", response_class=HTMLResponse)
-def brand_profit_settings(request: Request, region: str = "AU", tab: str = "base", ok: str = "", err: str = ""):
+def brand_profit_settings(request: Request, region: str = "", tab: str = "base", ok: str = "", err: str = ""):
     region, regions = _region(request, region)
     ctx = {"region": region, "regions": regions, "tab": tab, "ok": ok, "err": err, "view": None,
            "pick": {"heads": [], "stores": [], "brands": [], "categories": []},
@@ -1099,9 +1196,50 @@ def _warm_tasks() -> list:
               field_dashboard]
     tasks += [lambda r=r: sales_explorer.options(r, t) for r in perms.REGIONS]
     tasks += [lambda r=r: items.leaderboard_for(None, r) for r in perms.REGIONS]
+    tasks += _warm_people_tasks(t)
     tasks += [lambda r=r: st_table_latest(r) for r in perms.REGIONS]
     # Weekly Sell-Through's store data last: the slowest (~10-20 s per retailer)
     tasks += [lambda r=r: weekly_stores(r) for r in perms.REGIONS]
+    return tasks
+
+
+def _warm_people_tasks(t) -> list:
+    """Each active person's home page as they first see it — their own scope (brands /
+    regions), their default view (My accounts / My brands) and margin or not (user,
+    2026-12-04: the first visit after a redeploy was slow for anyone not on the all-brands
+    view). One task per distinct combination: people who see the same page share it."""
+    db = SessionLocal()
+    try:
+        people = []
+        for u in db.scalars(select(User).where(User.active.is_(True))):
+            caps, allowed = perms.effective_caps(u), set(perms.effective_access(u))
+            views = _home_views(u)
+            people.append((perms.effective_brands(u), perms.effective_regions(u),
+                           "sell_in_value" in caps, "margin" in caps,
+                           next((v["f"] for v in views if v["key"] == user_prefs(u).get("home_view")),
+                                views[0]["f"] if views else None),
+                           bool(allowed & {"items", "sell_through", "st_table"}), "open_orders" in allowed))
+    finally:
+        db.close()
+
+    def home_page(brands, regions, money, margin, f, st, oo):
+        if money:
+            sales.summary(t, margin, f)
+        if st:
+            for r in regions:
+                items.leaderboard_for(brands, r)
+        if oo:
+            try:
+                open_orders.for_user(brands, regions, money)
+            except open_orders.NotLoaded:
+                pass
+
+    seen, tasks = set(), []
+    for p in people:
+        key = repr(p)
+        if key not in seen:
+            seen.add(key)
+            tasks.append(lambda p=p: home_page(*p))
     return tasks
 
 

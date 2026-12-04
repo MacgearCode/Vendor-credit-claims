@@ -54,7 +54,8 @@ _ADDED_COLUMNS = {
               "login_count": "INTEGER DEFAULT 0",
               "last_seen_at": "DATETIME",
               "ns_rep_id": "INTEGER",
-              "pm_name": "VARCHAR"},
+              "pm_name": "VARCHAR",
+              "prefs": "TEXT"},
 }
 
 # Reference tables that are fully re-seeded each startup. If they exist WITHOUT the

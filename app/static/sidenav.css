@@ -121,6 +121,17 @@ html[data-theme="dark"][data-palette="violet"]{
   .sn-drawer,.sn-overlay{transition:none}
 }
 
+/* ---- loading bar (user, 2026-12-04): runs across the very top from the moment you click a
+   link or submit a form until the next page arrives (_sidenav.html). Races to ~30% then creeps
+   toward 90% — it can't know the real progress of a server-built page, only that it's coming.
+   Bright on the blue top bar in both themes. */
+.pg-bar{position:fixed;top:0;left:0;z-index:400;height:3px;width:0;pointer-events:none;opacity:0;
+  background:linear-gradient(90deg,#7dd3fc,#fff);box-shadow:0 0 10px rgb(125 211 252 / .9),0 0 3px #fff;
+  border-radius:0 3px 3px 0}
+.pg-bar.on{opacity:1;width:90%;transition:width 12s cubic-bezier(.08,.75,.2,1),opacity .15s}
+.pg-bar.done{opacity:0;width:100%;transition:width .2s ease,opacity .3s ease .15s}
+@media (prefers-reduced-motion: reduce){ .pg-bar.on{transition:opacity .15s;width:60%} }
+
 /* ---- floating rail (user, 2026-12-04): the site menu on screens over 700px ----
    Markup + script in _sidenav.html. Below 700px the rail hides and the ☰ drawer above
    takes over. A frosted surface of its own (the optional glass look stays a separate

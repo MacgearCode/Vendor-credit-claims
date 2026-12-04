@@ -784,6 +784,28 @@ Vendor Bill Importer: `bill_calc.py`, `bill_pdf.py`, `bill_export.py`,
 
 Landing pages: `home.html` (reports), `tools.html`. Reports: `report_sell_through.html`.
 
+**Loading bar + warming (2026-12-04, user's request).** `.pg-bar` (sidenav.css) + script in
+`_sidenav.html`, on every page: starts 120 ms after a same-site link click or form submit, creeps to
+90 %, finishes on `pageshow`, gives up after 25 s; skips new tabs, modifier clicks, downloads, anchors,
+`.xlsx/.xls/.csv/.pdf/.zip` links / form actions, `defaultPrevented` clicks and `form[data-no-busy]`
+(it replaced rpt.js's `r-busy`). `warehouse.expire()` now marks entries just past their TTL instead
+of `built=0` — 0 counted as older than `MAX_STALE_SEC`, i.e. missing, so the first visitor after every
+NetSuite load waited for the rebuild. `_warm_people_tasks` warms each active person's home page
+(their scope, saved home view, money / margin, leaderboards, open orders), one task per distinct
+combination. Tests: `test_cache.py`, `test_warm.py`.
+
+**My settings (2026-12-04, user's request)** — `/settings` (`settings.html`), opened from the profile
+button at the foot of the rail (and the phone drawer). `User.prefs` JSON (additive column):
+`region` (default country) and `home_view`; `main.user_prefs` / `_save_prefs` (None / "" removes a
+key). `_region()` = requested region → saved default → first allowed, so every server-side report
+follows it; brand-profit routes default `region=""` for that. Browser-built pages read
+`window.MG_REGION` (set in `_sidenav.html` from `pref_region(request)`): sell-through dashboard,
+Weekly (`stw.js`), Ageing. Home view: `?view=` > saved > old cookie > default; clicking a home tab
+saves it. Appearance switches are per browser (same localStorage / `hide_margin` cookie as the top
+bar). Password change needs the current one, ≥ 10 chars, logged (`password_changed` /
+`password_change_failed`). `/settings` + `/settings/password` are in `_VENDOR_OPEN_PATHS`. Locally
+(auth off) only Appearance shows. Tests: `test_settings.py`.
+
 **Navigation is a left fly-out menu** (`_sidenav.html` + `static/sidenav.css`,
 2026-10-15, built for phones first): a ☰ button in each page's top bar opens a
 drawer listing the current tool's own links, Reports, Tools, Admin, then the
