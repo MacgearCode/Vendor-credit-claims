@@ -90,71 +90,21 @@
   </label>
   {% if people_warn %}<p class="muted wide">{{ people_warn }}</p>{% endif %}
 
-  <fieldset class="split-group wide" id="areabox">
-    <legend>Reports this person can open</legend>
-    {% for k in report_keys %}
-    <label class="chk">
-      <input type="checkbox" name="tools" value="{{ k }}" {{ 'checked' if k in selected }}>
-      {{ area_labels[k] }}
-    </label>
-    {% endfor %}
-  </fieldset>
-
-  <fieldset class="split-group wide" id="toolbox">
-    <legend>Tools this person can use</legend>
-    {% for k in tool_keys %}
-    <label class="chk">
-      <input type="checkbox" name="tools" value="{{ k }}" data-internal {{ 'checked' if k in selected }}>
-      {{ area_labels[k] }}
-    </label>
-    {% endfor %}
-    <p class="hint" id="vendortoolnote" hidden>Tools are internal — a vendor can never be given one.</p>
-  </fieldset>
-
-  <fieldset class="split-group wide" id="capbox">
-    <legend>Extra data in reports</legend>
-    {% for k in cap_keys %}
-    <label class="chk">
-      <input type="checkbox" name="tools" value="{{ k }}" {{ 'checked' if k in sel_caps }}
-             {{ 'data-staffonly' if k not in vendor_caps }}>
-      {{ cap_labels[k] }}
-    </label>
-    {% endfor %}
-    <p class="hint" id="caphint">Without these, reports show retailer sell-through and stock only.
-       Sell-in $ needs sell-in units; margin needs sell-in $. Vendors can only ever have quantities.</p>
-  </fieldset>
-
-  <fieldset class="split-group wide" id="brandbox">
-    <legend>Brands this person can see</legend>
-    <p class="hint" id="brandhint-staff">Leave every brand unticked to see <strong>all brands</strong>.
-       Tick some to limit a staff member to just those.</p>
-    <p class="hint" id="brandhint-vendor" hidden><strong>A vendor sees only the brands ticked here</strong> —
-       with none ticked they see nothing. Tick every brand their company owns (e.g. Anker + Eufy).</p>
-    {% if brand_warn %}<p class="banner warn">{{ brand_warn }}</p>{% endif %}
-    <div class="brandtools">
-      <input type="search" id="brandfilter" placeholder="Filter brands…" aria-label="Filter brands">
-      <span class="hint" id="brandcount"></span>
-    </div>
-    <div class="brandgrid" id="brandgrid">
-      {% for b in brand_choices %}
-      <label class="chk" data-name="{{ b|lower }}">
-        <input type="checkbox" name="brands" value="{{ b }}" {{ 'checked' if b in sel_brands }}>
-        {{ b }}
-      </label>
+  {# User group (user, 2026-12-04): a starting set of access; each section below can still be
+     set differently for this person. Only groups for the chosen role are offered. #}
+  <label class="wide" id="grouprow">Group
+    <select name="group_id" id="groupsel">
+      <option value="">— no group: set everything below for this person —</option>
+      {% for g in groups %}
+      <option value="{{ g.id }}" data-role="{{ g.role }}" {{ 'selected' if sel_group == g.id }}>{{ g.name }}{{ ' (vendors)' if g.role == 'vendor' }}</option>
       {% endfor %}
-    </div>
-  </fieldset>
+    </select>
+    <small class="muted">{% if groups %}Members get the group's reports, brands and regions, and follow later changes to the group.
+      <a href="/admin/groups">Manage groups</a>{% else %}No groups yet — <a href="/admin/groups/new">create one</a> to give several people the same access in one go.{% endif %}</small>
+  </label>
 
-  <fieldset class="split-group wide" id="regionbox">
-    <legend>Regions</legend>
-    {% for r in regions %}
-    <label class="chk">
-      <input type="checkbox" name="regions" value="{{ r }}" {{ 'checked' if r in sel_regions }}>
-      {{ r }}
-    </label>
-    {% endfor %}
-    <p class="hint">Unticking both is the same as ticking both.</p>
-  </fieldset>
+  {% set who = "this person" %}{% set with_group = true %}
+  {% include "_access_fields.html" %}
 
   <p class="hint" id="adminnote" hidden>Admins reach every report and tool, and see every brand and region,
      regardless of these ticks.</p>
@@ -250,20 +200,49 @@
 (function(){
   var role = document.getElementById('role');
   if(!role) return;
+  var GROUPS = {{ group_data|tojson }}, grp = document.getElementById('groupsel');
+  // section -> the fieldsets it covers and the group's list for it
+  var SECS = [{key:'access', ids:['areabox','toolbox','capbox'], field:'tools'},
+              {key:'brands', ids:['brandbox'], field:'brands'},
+              {key:'regions', ids:['regionbox'], field:'regions'}];
   function show(id, on){ var el=document.getElementById(id); if(el) el.hidden=!on; }
-  function boxes(id){ return document.getElementById(id).querySelectorAll('input[type=checkbox]'); }
+  function boxes(id){ return document.getElementById(id).querySelectorAll('input[type=checkbox]:not([name^="own_"])'); }
+  // Group: only groups for this role; a section that follows the group shows its ticks, locked.
+  function applyGroup(){
+    var admin = role.value === 'admin';
+    Array.prototype.forEach.call(grp.options, function(o){
+      if(!o.value) return;
+      o.hidden = o.disabled = admin || o.getAttribute('data-role') !== role.value;
+      if(o.selected && o.disabled) grp.value = '';
+    });
+    show('grouprow', !admin);
+    var g = !admin && GROUPS[grp.value];
+    SECS.forEach(function(sec){
+      var tgl = document.querySelector('[data-own="'+sec.key+'"]');
+      tgl.hidden = !g;
+      var follow = !!g && !tgl.querySelector('input').checked;
+      sec.ids.forEach(function(id){
+        boxes(id).forEach(function(cb){
+          if(follow) cb.checked = g[sec.field].indexOf(cb.value) >= 0;
+          cb.dataset.follow = follow ? '1' : '';
+        });
+      });
+    });
+  }
   function apply(){
+    applyGroup();
     var admin = role.value === 'admin', vendor = role.value === 'vendor';
+    function locked(cb){ return admin || cb.dataset.follow === '1'; }
     ['areabox','brandbox','regionbox'].forEach(function(id){
-      boxes(id).forEach(function(cb){ cb.disabled = admin; });
+      boxes(id).forEach(function(cb){ cb.disabled = locked(cb); });
     });
     boxes('toolbox').forEach(function(cb){
-      cb.disabled = admin || vendor;
+      cb.disabled = locked(cb) || vendor;
       if(vendor) cb.checked = false;
     });
     boxes('capbox').forEach(function(cb){
       var staffOnly = cb.hasAttribute('data-staffonly');
-      cb.disabled = admin || (vendor && staffOnly);
+      cb.disabled = locked(cb) || (vendor && staffOnly);
       if(vendor && staffOnly) cb.checked = false;
     });
     show('adminnote', admin);
@@ -274,6 +253,14 @@
     show('brandhint-vendor', vendor);
   }
   role.addEventListener('change', apply);
+  // picking a group starts every section on the group's ticks
+  grp.addEventListener('change', function(){
+    document.querySelectorAll('.own-tgl input').forEach(function(cb){ cb.checked = false; });
+    apply(); recount();
+  });
+  document.querySelectorAll('.own-tgl input').forEach(function(cb){
+    cb.addEventListener('change', function(){ apply(); recount(); });
+  });
   apply();
 
   var filter = document.getElementById('brandfilter'), grid = document.getElementById('brandgrid');

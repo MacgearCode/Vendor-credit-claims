@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{# One user group (user, 2026-12-04): the access its members get unless a section is set on
+   their own account. Admin only (middleware: /admin/...). #}
+{% block title %}{{ "Edit group" if g and g.id else "New group" }}{% endblock %}
+{% block brandword %}Users{% endblock %}
+{% block nav %}
+  <a href="/admin/users">Users</a>
+  <a href="/admin/groups">User groups</a>
+{% endblock %}
+
+{% block content %}
+<h1 class="home-title">{{ "Edit group" if g and g.id else "New group" }}</h1>
+<p><a href="/admin/groups">← All groups</a></p>
+
+{% if error %}<p class="banner error">{{ error }}</p>{% endif %}
+
+<form class="card formcard" method="post" action="{{ '/admin/groups/' ~ g.id if g and g.id else '/admin/groups/new' }}">
+  <label>Name
+    <input name="name" type="text" maxlength="80" required value="{{ g.name if g else '' }}" placeholder="e.g. Product managers">
+  </label>
+  <label>For
+    <select name="role" id="role">
+      <option value="user" {{ 'selected' if role == 'user' }}>Staff</option>
+      <option value="vendor" {{ 'selected' if role == 'vendor' }}>Vendors</option>
+    </select>
+  </label>
+  <label class="wide">Description <span class="hint">(optional — who it's for)</span>
+    <input name="description" type="text" maxlength="300" value="{{ g.description if g else '' }}" placeholder="e.g. PMs: sales, sell-through, ageing and brand profitability with margin">
+  </label>
+
+  {% set who = "members" %}{% set with_group = false %}
+  {% include "_access_fields.html" %}
+
+  <p class="hint wide">Saving changes what every member sees straight away — except a section set differently on
+    a member's own account, which stays as it is there.</p>
+  <div class="formact">
+    <button class="btn" type="submit">{{ "Save group" if g and g.id else "Create group" }}</button>
+  </div>
+</form>
+
+{% if g and g.id %}
+<div class="card">
+  <h2 style="margin:.1rem 0 .7rem;font-size:1.1rem">Members ({{ members|length }})</h2>
+  {% if members %}
+  <table class="grid compact">
+    <thead><tr><th>Name</th><th>Email</th><th>Follows the group for</th><th></th></tr></thead>
+    <tbody>
+    {% for m in members %}
+      <tr><td>{{ m.name or "—" }}</td><td>{{ m.email }}</td>
+        <td>{% set f = follow[m.id] %}{% if f|length == 3 %}everything{% elif f %}{{ f|join(", ") }} <span class="hint">(the rest is their own)</span>{% else %}<span class="hint">nothing — all set on their account</span>{% endif %}</td>
+        <td><a href="/admin/users/{{ m.id }}">Edit</a></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="hint">Nobody yet. Put people in the group from their user page.</p>{% endif %}
+</div>
+
+<div class="formact rowactions">
+  <form method="post" action="/admin/groups/{{ g.id }}/delete"
+        data-confirm="Delete the group {{ g.name }}?" data-confirm-ok="Delete group">
+    <button class="btn danger-btn" type="submit" {{ 'disabled title="Move everyone out of the group first"'|safe if members }}>Delete group</button>
+  </form>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Vendors can't hold tools or staff-only data; same rules as the user form (the server
+// enforces them regardless).
+(function(){
+  var role = document.getElementById('role');
+  function show(id, on){ var el=document.getElementById(id); if(el) el.hidden=!on; }
+  function boxes(id){ return document.getElementById(id).querySelectorAll('input[type=checkbox]'); }
+  function apply(){
+    var vendor = role.value === 'vendor';
+    boxes('toolbox').forEach(function(cb){ cb.disabled = vendor; if(vendor) cb.checked = false; });
+    boxes('capbox').forEach(function(cb){
+      var so = cb.hasAttribute('data-staffonly');
+      cb.disabled = vendor && so; if(vendor && so) cb.checked = false;
+    });
+    show('vendortoolnote', vendor); show('brandhint-staff', !vendor); show('brandhint-vendor', vendor);
+  }
+  role.addEventListener('change', apply); apply();
+  var filter = document.getElementById('brandfilter'), grid = document.getElementById('brandgrid');
+  var count = document.getElementById('brandcount');
+  function recount(){ var n = grid.querySelectorAll('input:checked').length; count.textContent = n ? n + ' ticked' : 'none ticked'; }
+  filter.addEventListener('input', function(){
+    var q = filter.value.trim().toLowerCase();
+    grid.querySelectorAll('label').forEach(function(l){ l.hidden = q && l.getAttribute('data-name').indexOf(q) < 0; });
+  });
+  grid.addEventListener('change', recount); recount();
+})();
+</script>
+{% endblock %}

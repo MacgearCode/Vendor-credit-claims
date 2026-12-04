@@ -122,6 +122,23 @@ steps) is in `3PL Portal/docs/email_delivery.md`. Tests: `tests/test_account_ema
 
 The app refuses to demote, disable or delete the last active admin.
 
+**User groups (2026-12-04, user's request: 14 users, heading past 50)** — `UserGroup` (table
+`user_groups`: name, description, role user|vendor, allowed_tools / allowed_brands / allowed_regions),
+`User.group_id` (additive column; relationship `lazy="joined"` so the middleware's detached user keeps
+it). `perms._raw`: each of the three settings = the person's own column if NOT NULL, else the group's
+(only if `group.role == user.role`; admins ignore groups), else the role default. So in a group, NULL
+means "same as the group" and a section set for the person is stored explicitly even when empty
+(`normalize_*(…, explicit=True)`; `"[]"` brands = all brands for staff, nothing for a vendor). User form:
+Group picker (only the role's groups) + a "Set differently for this person" switch per section
+(access / brands / regions) — off = ticks show the group's, locked, and save as NULL; picking a group
+resets the switches. Shared ticks partial `_access_fields.html` (user + group forms). `/admin/groups`
+list / new / edit / delete: delete refused while it has members, staff ↔ vendor switch refused with
+members; `group_created / changed / deleted` in the activity log (detail = before → after + member
+count), the account diff has "Group". Users list (`admin_users.html`): sortable headings (`data-v`
+per cell, blanks last), Group + Sales role (AM = `ns_rep_id` → name via `sales_explorer.options`, PM =
+`pm_name`) columns, find box + role / group / AM-PM filters (sort + filters in `localStorage
+admin_users_view`). Tests: `tests/test_groups.py`.
+
 **Activity logging (2026-11-19, user's request; admin only)** — `app/audit.py`, `tests/test_audit.py`,
 pages `/admin/activity` (`admin_activity.html`, also in the side menu) and an Activity card on
 `/admin/users/<id>`; the users list shows last sign-in (ago + date, count, IP on hover), last active

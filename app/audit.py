@@ -41,9 +41,12 @@ EVENTS = {
     "account_disabled": "Account disabled",
     "account_enabled": "Account enabled",
     "account_deleted": "Account deleted",
+    "group_created": "Group created",
+    "group_changed": "Group changed",
+    "group_deleted": "Group deleted",
 }
 ACCOUNT_EVENTS = {"account_created", "account_changed", "account_disabled", "account_enabled",
-                  "account_deleted", "link_sent"}
+                  "account_deleted", "link_sent", "group_created", "group_changed", "group_deleted"}
 
 _seen: dict[int, float] = {}           # user id -> last time last_seen_at was written
 
@@ -133,6 +136,7 @@ def snapshot(u: User, perms) -> dict:
         "Email": u.email or "",
         "Name": u.name or "",
         "Role": u.role or "",
+        "Group": _group_words(u, perms),
         "Company": u.company or "",
         "Active": "yes" if u.active else "no",
         "Areas": ", ".join(perms.AREA_LABELS.get(a, a).split(" (")[0] for a in perms.effective_access(u)) or "none",
@@ -142,6 +146,28 @@ def snapshot(u: User, perms) -> dict:
         "Account manager id": str(u.ns_rep_id) if getattr(u, "ns_rep_id", None) else "",
         "Product manager": getattr(u, "pm_name", None) or "",
     }
+
+
+def _group_words(u: User, perms) -> str:
+    """'Product managers' or 'Product managers (own: brands)' for the account diff."""
+    g = getattr(u, "group", None)
+    if g is None:
+        return ""
+    own = [n for a, n in (("allowed_tools", "access"), ("allowed_brands", "brands"),
+                          ("allowed_regions", "regions")) if getattr(u, a, None) is not None]
+    return g.name + (f" (own: {', '.join(own)})" if own else "")
+
+
+def group_snapshot(g, perms) -> dict:
+    """A group's settings in words, for the group change log."""
+    areas = perms._json_list(g.allowed_tools) or []
+    brands = perms._json_list(g.allowed_brands) or []
+    regions = perms._json_list(g.allowed_regions) or []
+    return {"Name": g.name or "", "For": g.role or "", "Description": g.description or "",
+            "Areas": ", ".join(perms.AREA_LABELS.get(a, a).split(" (")[0] for a in areas if a in perms.AREA_LABELS) or "none",
+            "Extra data": ", ".join(c for c in areas if c in perms.CAP_KEYS) or "none",
+            "Brands": ", ".join(brands) or ("none" if g.role == "vendor" else "all"),
+            "Regions": ", ".join(regions) or ", ".join(perms.REGIONS)}
 
 
 def changes(before: dict, after: dict) -> str:

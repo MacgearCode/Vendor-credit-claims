@@ -23,7 +23,8 @@ html[data-glass]{
   --gl-drop:0 10px 34px rgb(30 40 60 / .12);
   --gl-opaque:rgb(250 251 253 / .96);
   --gl-field:rgb(255 255 255 / .72);
-  /* background colours: "accent" follows the palette (Blue default) */
+  /* background colours: "accent" follows the palette (Blue default); the palette rules below
+     are limited to data-glass="accent" or, being more specific, they beat the other swatches */
   --gl-c1:#3b82f6; --gl-c2:#22d3ee; --gl-c3:#a78bfa;
 }
 html[data-glass][data-theme="dark"]{
@@ -36,8 +37,8 @@ html[data-glass][data-theme="dark"]{
   --gl-opaque:rgb(22 25 33 / .97);
   --gl-field:rgb(255 255 255 / .06);
 }
-html[data-glass][data-palette="teal"]{--gl-c1:#14b8a6; --gl-c2:#22c55e; --gl-c3:#38bdf8}
-html[data-glass][data-palette="violet"]{--gl-c1:#8b5cf6; --gl-c2:#ec4899; --gl-c3:#6366f1}
+html[data-glass="accent"][data-palette="teal"]{--gl-c1:#14b8a6; --gl-c2:#22c55e; --gl-c3:#38bdf8}
+html[data-glass="accent"][data-palette="violet"]{--gl-c1:#8b5cf6; --gl-c2:#ec4899; --gl-c3:#6366f1}
 html[data-glass="lime"]{--gl-c1:#c4f135; --gl-c2:#1fae6a; --gl-c3:#ff8a3d}
 html[data-glass="sunset"]{--gl-c1:#ff5f6d; --gl-c2:#ffb347; --gl-c3:#a855f7}
 html[data-glass="ocean"]{--gl-c1:#0ea5e9; --gl-c2:#14b8a6; --gl-c3:#1e3a8a}

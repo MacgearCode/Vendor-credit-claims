@@ -23,6 +23,12 @@ which rows a report returns. For staff NULL means "everything"; for a vendor
 NULL or empty brands means NOTHING — a vendor account with no brands ticked sees
 an empty report, never every brand. Brands are the confidentiality boundary.
 
+User groups (2026-12-04): a user may belong to a UserGroup holding the same three
+settings. Each setting resolves as the person's own value if set, else the group's,
+else the role default — so a group is a starting point an admin can override per
+person, per section (access / brands / regions). A group only counts for members of
+its own role; admins ignore groups.
+
 Deliberately the same shape as 3PL Portal's perms.py, so the two apps behave
 alike. Storing NULL rather than the expanded default matters: when an area is
 added, every admin picks it up automatically instead of silently lacking it.
@@ -92,13 +98,35 @@ def _json_list(raw) -> list | None:
     return v if isinstance(v, list) else None
 
 
+def user_group(user):
+    """The person's group if it applies to them (same role, not an admin), else None."""
+    g = getattr(user, "group", None)
+    if g is None or user.role == "admin" or getattr(g, "role", None) != user.role:
+        return None
+    return g
+
+
+def follows_group(user, attr: str) -> bool:
+    """True when this setting comes from the group (the person has none of their own)."""
+    return user_group(user) is not None and getattr(user, attr, None) is None
+
+
+def _raw(user, attr: str):
+    """The person's own stored value, else their group's (None = role default)."""
+    own = getattr(user, attr, None)
+    if own is not None:
+        return own
+    g = user_group(user)
+    return getattr(g, attr, None) if g is not None else None
+
+
 def effective_access(user) -> list[str]:
-    """Resolved area access: per-user override if set, else the role default."""
+    """Resolved area access: the person's own if set, else their group's, else the role default."""
     if user is None:
         return []
     if user.role == "admin":
         return list(AREA_KEYS)          # admins are never locked out of anything
-    chosen = _json_list(user.allowed_tools)
+    chosen = _json_list(_raw(user, "allowed_tools"))
     keys = chosen if chosen is not None else role_default(user.role)
     grantable = set(_grantable(user.role))
     return [k for k in AREA_KEYS if k in set(keys) and k in grantable]
@@ -110,7 +138,7 @@ def effective_caps(user) -> set[str]:
         return set()
     if user.role == "admin":
         return set(CAP_KEYS)
-    chosen = set(_json_list(user.allowed_tools) or [])
+    chosen = set(_json_list(_raw(user, "allowed_tools")) or [])
     grantable = VENDOR_CAPS if user.role == "vendor" else CAP_KEYS
     caps = {c for c in grantable if c in chosen}
     if "sell_in" not in caps:
@@ -120,14 +148,15 @@ def effective_caps(user) -> set[str]:
     return caps
 
 
-def normalize_allowed(role: str, selected: list[str]) -> str | None:
+def normalize_allowed(role: str, selected: list[str], explicit: bool = False) -> str | None:
     """Store NULL when the selection equals the role default (so defaults keep
     flowing as areas are added), otherwise a JSON list in canonical order —
-    areas first, then capabilities."""
+    areas first, then capabilities. explicit=True always stores the list (even
+    empty): in a group, NULL would mean "same as the group" instead."""
     sel = set(selected)
     areas = [k for k in AREA_KEYS if k in sel and k in set(_grantable(role))]
     caps = [c for c in CAP_KEYS if c in sel and c in (VENDOR_CAPS if role == "vendor" else CAP_KEYS)]
-    if areas == role_default(role) and not caps:
+    if areas == role_default(role) and not caps and not explicit:
         return None
     return json.dumps(areas + caps)
 
@@ -150,7 +179,7 @@ def effective_brands(user) -> list[str] | None:
     those. A vendor always gets a list, empty when nothing is ticked."""
     if user is None or user.role == "admin":
         return None
-    chosen = _json_list(user.allowed_brands)
+    chosen = _json_list(_raw(user, "allowed_brands"))
     if user.role == "vendor":
         return [b for b in (chosen or []) if isinstance(b, str) and b]
     return [b for b in chosen if isinstance(b, str) and b] if chosen else None
@@ -160,16 +189,18 @@ def effective_regions(user) -> list[str]:
     """Regions this user may see; NULL/empty = both."""
     if user is None or user.role == "admin":
         return list(REGIONS)
-    chosen = _json_list(user.allowed_regions)
+    chosen = _json_list(_raw(user, "allowed_regions"))
     regions = [r for r in REGIONS if r in set(chosen or [])]
     return regions or list(REGIONS)
 
 
-def normalize_brands(selected: list[str]) -> str | None:
+def normalize_brands(selected: list[str], explicit: bool = False) -> str | None:
     chosen = sorted({b.strip() for b in selected if b and b.strip()})
-    return json.dumps(chosen) if chosen else None
+    return json.dumps(chosen) if chosen or explicit else None
 
 
-def normalize_regions(selected: list[str]) -> str | None:
+def normalize_regions(selected: list[str], explicit: bool = False) -> str | None:
     chosen = [r for r in REGIONS if r in set(selected)]
+    if explicit:
+        return json.dumps(chosen or REGIONS)
     return None if not chosen or chosen == REGIONS else json.dumps(chosen)

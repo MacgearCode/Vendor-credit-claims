@@ -55,7 +55,8 @@ _ADDED_COLUMNS = {
               "last_seen_at": "DATETIME",
               "ns_rep_id": "INTEGER",
               "pm_name": "VARCHAR",
-              "prefs": "TEXT"},
+              "prefs": "TEXT",
+              "group_id": "INTEGER"},
 }
 
 # Reference tables that are fully re-seeded each startup. If they exist WITHOUT the

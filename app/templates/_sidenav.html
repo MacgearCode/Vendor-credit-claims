@@ -15,7 +15,7 @@
 {% set my_groups = nav_groups(request) %}
 {% set my_tools = nav_tools(request) %}
 {% set is_admin = me and perms.is_admin(me) %}
-{% set admin_links = [{"href": "/admin/users", "title": "Users"}, {"href": "/admin/activity", "title": "Activity log"},
+{% set admin_links = [{"href": "/admin/users", "title": "Users"}, {"href": "/admin/groups", "title": "User groups"}, {"href": "/admin/activity", "title": "Activity log"},
                       {"href": "/admin/portfolios", "title": "Portfolios"}] %}
 {% set upd_latest = updates_latest(request) %}
 {% set has_page_nav = sn_tool_nav and sn_tool_nav|trim %}

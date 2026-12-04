@@ -27,7 +27,7 @@ from .db import (Base, SessionLocal, UPLOAD_DIR, engine, ensure_schema, get_db,
 from .export import build_claim_workbook, build_workbook
 from .models import (Attachment, CustomerClaim, LineItem, ProcessedInvoice, PromoDocument,
                      PromoSeparator,
-                     PromoRetailer, Promotion, Retailer, User,
+                     PromoRetailer, Promotion, Retailer, User, UserGroup,
                      VendorRequest)
 from .service import build_promo_view, line_dates
 from .pricing_sync import sync_pricing
@@ -2840,18 +2840,160 @@ def _area_label(key: str) -> str:
         key, perms.AREA_LABELS.get(key, key).split(" (")[0])
 
 
+# ---- User groups (user, 2026-12-04) --------------------------------------------
+# A group holds the same access settings as an account; members follow it section by
+# section unless that section is set on their own account (perms.py). Admin only (the
+# middleware guards /admin/...). Changes are logged as group_* events.
+def _group_ctx(g: UserGroup | None, error: str = "", db: Session | None = None) -> dict:
+    brand_choices, brand_warn = _brand_choices(g)
+    members = []
+    if g is not None and getattr(g, "id", None) and db is not None:
+        members = db.scalars(select(User).where(User.group_id == g.id).order_by(User.name, User.email)).unique().all()
+    role = g.role if g is not None else "user"
+    tools = (perms._json_list(g.allowed_tools) if g is not None else None) or []
+    return {"g": g, "error": error, "members": members, "follow": {
+                m.id: [n for a, n in _GROUP_ATTRS if perms.follows_group(m, a)] for m in members},
+            "report_keys": perms.REPORT_KEYS, "tool_keys": perms.TOOL_KEYS,
+            "area_labels": perms.AREA_LABELS, "vendor_areas": perms.VENDOR_AREAS,
+            "cap_keys": perms.CAP_KEYS, "cap_labels": perms.CAP_LABELS, "vendor_caps": perms.VENDOR_CAPS,
+            "selected": [k for k in perms.AREA_KEYS if k in tools],
+            "sel_caps": [c for c in perms.CAP_KEYS if c in tools],
+            "brand_choices": brand_choices, "brand_warn": brand_warn,
+            "sel_brands": (perms._json_list(g.allowed_brands) if g is not None else None) or [],
+            "regions": perms.REGIONS,
+            "sel_regions": (perms._json_list(g.allowed_regions) if g is not None else None) or list(perms.REGIONS),
+            "role": role}
+
+
+@app.get("/admin/groups", response_class=HTMLResponse)
+def admin_groups(request: Request, db: Session = Depends(get_db)):
+    groups = db.scalars(select(UserGroup).order_by(UserGroup.name)).all()
+    members = {}
+    for u in db.scalars(select(User).where(User.group_id.is_not(None))).unique():
+        members.setdefault(u.group_id, []).append(u)
+    rows = []
+    for g in groups:
+        tools = perms._json_list(g.allowed_tools) or []
+        rows.append({"g": g, "members": sorted(members.get(g.id, []), key=lambda m: (m.name or m.email).lower()),
+                     "areas": [perms.AREA_LABELS[k].split(" (")[0] for k in perms.AREA_KEYS if k in tools],
+                     "caps": [c for c in perms.CAP_KEYS if c in tools],
+                     "brands": perms._json_list(g.allowed_brands) or [],
+                     "regions": perms._json_list(g.allowed_regions) or list(perms.REGIONS)})
+    return templates.TemplateResponse(request, "admin_groups.html", {"rows": rows})
+
+
+@app.get("/admin/groups/new", response_class=HTMLResponse)
+def admin_group_new(request: Request):
+    return templates.TemplateResponse(request, "admin_group_form.html", _group_ctx(None))
+
+
+@app.get("/admin/groups/{group_id}", response_class=HTMLResponse)
+def admin_group_edit(group_id: int, request: Request, db: Session = Depends(get_db)):
+    g = db.get(UserGroup, group_id)
+    if not g:
+        return RedirectResponse("/admin/groups", status_code=303)
+    return templates.TemplateResponse(request, "admin_group_form.html", _group_ctx(g, db=db))
+
+
+# literal /new LOWER, as for users
+@app.post("/admin/groups/{group_id}", response_class=HTMLResponse)
+@app.post("/admin/groups/new", response_class=HTMLResponse)
+async def admin_group_save(request: Request, group_id: int | None = None, db: Session = Depends(get_db)):
+    form = await request.form()
+    name = (form.get("name", "") or "").strip()[:80]
+    role = form.get("role", "user")
+    role = role if role in ("user", "vendor") else "user"
+    g = db.get(UserGroup, group_id) if group_id else None
+
+    def fail(msg):
+        return templates.TemplateResponse(request, "admin_group_form.html",
+                                          _group_ctx(g, error=msg, db=db), status_code=400)
+
+    if not name:
+        return fail("Give the group a name.")
+    clash = db.scalar(select(UserGroup).where(func.lower(UserGroup.name) == name.lower(),
+                                              UserGroup.id != (g.id if g else -1)))
+    if clash:
+        return fail(f"There's already a group called {clash.name}.")
+    if g is not None and role != g.role:
+        n = db.scalar(select(func.count()).select_from(User).where(User.group_id == g.id))
+        if n:
+            return fail("This group has members, so it can't switch between staff and vendors. "
+                        "Make a new group instead.")
+    before = audit.group_snapshot(g, perms) if g is not None else None
+    if g is None:
+        g = UserGroup(name=name)
+        db.add(g)
+    g.name = name
+    g.description = (form.get("description", "") or "").strip()[:300]
+    g.role = role
+    g.allowed_tools = perms.normalize_allowed(role, form.getlist("tools"))
+    g.allowed_brands = perms.normalize_brands(form.getlist("brands"))
+    g.allowed_regions = perms.normalize_regions(form.getlist("regions"))
+    db.commit()
+    after = audit.group_snapshot(g, perms)
+    me = current_user(request)
+    n = db.scalar(select(func.count()).select_from(User).where(User.group_id == g.id)) or 0
+    if before is None:
+        audit.log(db, "group_created", request, email=f"group: {g.name}", actor=me, detail=audit.changes({}, after))
+    else:
+        diff = audit.changes(before, after)
+        if diff:
+            audit.log(db, "group_changed", request, email=f"group: {g.name}", actor=me,
+                      detail=f"{diff} ({n} member{'' if n == 1 else 's'})")
+    return RedirectResponse("/admin/groups", status_code=303)
+
+
+@app.post("/admin/groups/{group_id}/delete")
+def admin_group_delete(group_id: int, request: Request, db: Session = Depends(get_db)):
+    g = db.get(UserGroup, group_id)
+    if g is None:
+        return RedirectResponse("/admin/groups", status_code=303)
+    if db.scalar(select(func.count()).select_from(User).where(User.group_id == g.id)):
+        return templates.TemplateResponse(request, "admin_group_form.html", _group_ctx(
+            g, error="Move everyone out of this group first — deleting it would change what they can see.",
+            db=db), status_code=400)
+    audit.log(db, "group_deleted", request, email=f"group: {g.name}", actor=current_user(request),
+              detail="; ".join(f"{k}: {v}" for k, v in audit.group_snapshot(g, perms).items() if v), commit=False)
+    db.delete(g)
+    db.commit()
+    return RedirectResponse("/admin/groups", status_code=303)
+
+
+_GROUP_ATTRS = (("allowed_tools", "access"), ("allowed_brands", "brands"), ("allowed_regions", "regions"))
+
+
+def _rep_names() -> dict:
+    """NetSuite account manager id -> name, for the users list (empty if the warehouse is down)."""
+    out = {}
+    try:
+        for r in perms.REGIONS:
+            for p in sales_explorer.options(r, sales_today())["reps"]:
+                out[p["id"]] = p["name"]
+    except Exception:
+        pass
+    return out
+
+
 @app.get("/admin/users", response_class=HTMLResponse)
 def admin_users(request: Request, db: Session = Depends(get_db)):
-    users = db.scalars(select(User).order_by(User.role, User.email)).all()
+    """Users list (user, 2026-12-04: sortable columns, group and sales role shown, find box)."""
+    users = db.scalars(select(User).order_by(User.role, User.email)).unique().all()
     failed = audit.failed_since_success(db)
+    reps = _rep_names() if any(u.ns_rep_id for u in users) else {}
     rows = [{"u": u, "failed": failed.get(u.id, 0), "ago": audit.ago(u.last_login),
              "seen_ago": audit.ago(u.last_seen_at),
              "areas": [perms.AREA_LABELS[t] for t in perms.effective_access(u)],
              "caps": sorted(perms.effective_caps(u)),
              "brands": perms.effective_brands(u),
              "regions": perms.effective_regions(u),
+             "group": perms.user_group(u),
+             "own": [n for a, n in _GROUP_ATTRS if not perms.follows_group(u, a)] if perms.user_group(u) else [],
+             "am": (reps.get(u.ns_rep_id) or f"NetSuite rep #{u.ns_rep_id}") if u.ns_rep_id else "",
+             "pm": u.pm_name or "",
              "status": user_status(u)} for u in users]
-    return templates.TemplateResponse(request, "admin_users.html", {"rows": rows})
+    groups = db.scalars(select(UserGroup).order_by(UserGroup.name)).all()
+    return templates.TemplateResponse(request, "admin_users.html", {"rows": rows, "groups": groups})
 
 
 def _brand_choices(u: User | None) -> tuple[list[str], str]:
@@ -2899,7 +3041,7 @@ def _people_choices(u: User | None) -> dict:
 def _user_form_ctx(u: User | None, notice: str = "", link: str = "",
                    error: str = "", emailed: bool | None = None) -> dict:
     brand_choices, brand_warn = _brand_choices(u)
-    return {"u": u, **_people_choices(u),
+    return {"u": u, **_people_choices(u), **_group_choices(u),
             "roles": perms.ROLES, "role_labels": perms.ROLE_LABELS,
             "report_keys": perms.REPORT_KEYS, "tool_keys": perms.TOOL_KEYS,
             "area_labels": perms.AREA_LABELS, "vendor_areas": perms.VENDOR_AREAS,
@@ -2916,6 +3058,24 @@ def _user_form_ctx(u: User | None, notice: str = "", link: str = "",
             "reset_ttl": notify.in_words(RESET_TOKEN_TTL_MIN),
             "history": _history(u), "event_labels": audit.EVENTS, "area_label": _area_label,
             "ago": audit.ago}
+
+
+def _group_choices(u: User | None) -> dict:
+    """Groups for the user form: the list, each one's settings for the page's script, and
+    which of this person's sections are their own rather than the group's."""
+    db = SessionLocal()
+    try:
+        gs = db.scalars(select(UserGroup).order_by(UserGroup.name)).all()
+        data = {g.id: {"role": g.role, "name": g.name,
+                       "tools": perms._json_list(g.allowed_tools) or [],
+                       "brands": perms._json_list(g.allowed_brands) or [],
+                       "regions": perms._json_list(g.allowed_regions) or list(perms.REGIONS)} for g in gs}
+        groups = [{"id": g.id, "name": g.name, "role": g.role} for g in gs]
+    finally:
+        db.close()
+    gid = getattr(u, "group_id", None) if u is not None else None
+    return {"groups": groups, "group_data": data, "sel_group": gid if gid in data else None,
+            "own": {n: (gid is None or getattr(u, a, None) is not None) for a, n in _GROUP_ATTRS}}
 
 
 def _history(u: User | None):
@@ -2953,9 +3113,21 @@ async def admin_user_save(request: Request, user_id: int | None = None,
     role = form.get("role", "user")
     if role not in perms.ROLES:
         role = "user"
-    allowed = perms.normalize_allowed(role, form.getlist("tools"))
-    brands = perms.normalize_brands(form.getlist("brands"))
-    regions = perms.normalize_regions(form.getlist("regions"))
+    # Group (user, 2026-12-04): a section the admin leaves on "same as the group" is stored
+    # NULL so it follows later changes to the group; one set for this person is stored
+    # explicitly (even empty), because NULL would mean the group's.
+    gid_raw = (form.get("group_id", "") or "").strip()
+    group = db.get(UserGroup, int(gid_raw)) if gid_raw.isdigit() else None
+    if group is not None and (role == "admin" or group.role != role):
+        group = None
+    in_group = group is not None
+
+    def own(section: str) -> bool:
+        return not in_group or form.get("own_" + section) == "on"
+
+    allowed = perms.normalize_allowed(role, form.getlist("tools"), explicit=in_group) if own("access") else None
+    brands = perms.normalize_brands(form.getlist("brands"), explicit=in_group) if own("brands") else None
+    regions = perms.normalize_regions(form.getlist("regions"), explicit=in_group) if own("regions") else None
     company = (form.get("company", "") or "").strip()
     active = form.get("active") == "on"
 
@@ -3003,6 +3175,7 @@ async def admin_user_save(request: Request, user_id: int | None = None,
 
     u.name = name
     u.role = role
+    u.group_id = group.id if in_group else None
     u.allowed_tools = allowed
     u.allowed_brands = brands
     u.allowed_regions = regions
@@ -3012,6 +3185,7 @@ async def admin_user_save(request: Request, user_id: int | None = None,
     u.pm_name = ((form.get("pm_name", "") or "").strip() or None) if role != "vendor" else None
     u.active = active
     db.commit()
+    db.refresh(u)                     # reload .group for the snapshot
     me = current_user(request)
     after = audit.snapshot(u, perms)
     if before is None:

@@ -3,34 +3,76 @@
 {% block brandword %}Users{% endblock %}
 {# base.html already puts a "Users" link here for admins — don't repeat it #}
 {% block nav %}
+  <a href="/admin/groups">User groups</a>
   <a href="/admin/activity">Activity log</a>
   <a class="btn" href="/admin/users/new">+ New user</a>
 {% endblock %}
 
 {% block content %}
+<style>
+  /* sortable headers + find bar (user, 2026-12-04) */
+  .ut-bar{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;margin:.2rem 0 .8rem}
+  .ut-bar input[type=search]{min-width:240px}
+  .ut-bar .hint{margin:0}
+  table.ut th[data-sort]{cursor:pointer;user-select:none;white-space:nowrap}
+  table.ut th[data-sort]::after{content:"↕";opacity:.3;margin-left:.3em;font-size:.85em}
+  table.ut th[aria-sort=ascending]::after{content:"▲";opacity:.8}
+  table.ut th[aria-sort=descending]::after{content:"▼";opacity:.8}
+  table.ut .sub{display:block;font-size:.85em;opacity:.7}
+  table.ut .own{font-size:.8em;opacity:.75}
+</style>
+
 <h1 class="home-title">Users</h1>
 <p class="hint">Tick which reports and tools each person can reach, and which brands and
-  regions they see. Admins always see everything, including this page. Vendors only ever
-  see the reports and brands ticked on their account. Times are Sydney time; open a user for
-  their sign-in history and which reports they use, or the <a href="/admin/activity">activity log</a>
-  for everyone.</p>
+  regions they see — or put them in a <a href="/admin/groups">user group</a> to give them a ready-made set.
+  Admins always see everything, including this page. Vendors only ever see the reports and brands ticked
+  for them. Click a column heading to sort. Times are Sydney time; open a user for their sign-in history
+  and which reports they use, or the <a href="/admin/activity">activity log</a> for everyone.</p>
 
 {% if rows %}
-<table class="grid">
+<div class="ut-bar">
+  <input type="search" id="utFind" placeholder="Find a name, email, brand…" aria-label="Find users">
+  <select id="utRole" aria-label="Role">
+    <option value="">All roles</option><option value="admin">Admins</option><option value="user">Staff</option><option value="vendor">Vendors</option>
+  </select>
+  <select id="utGroup" aria-label="Group">
+    <option value="">All groups</option><option value="-">No group</option>
+    {% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
+  </select>
+  <select id="utSales" aria-label="Sales role">
+    <option value="">Anyone</option><option value="am">Account managers</option><option value="pm">Product managers</option>
+  </select>
+  <span class="hint" id="utCount"></span>
+</div>
+
+<table class="grid ut" id="utTable">
   <thead>
     <tr>
-      <th>Email</th><th>Name</th><th>Role</th><th>Reports &amp; tools</th>
-      <th>Brands</th><th>Regions</th><th>Status</th><th>Last sign-in</th><th>Last active</th><th></th>
+      <th data-sort="text">Name</th><th data-sort="text">Role</th><th data-sort="text">Group</th>
+      <th data-sort="text" title="Linked to a NetSuite account manager or a product manager in the sales data (set on their user page)">Sales role</th>
+      <th>Reports &amp; tools</th><th data-sort="text">Brands</th><th data-sort="text">Regions</th>
+      <th data-sort="text">Status</th><th data-sort="num">Last sign-in</th><th data-sort="num">Last active</th><th></th>
     </tr>
   </thead>
   <tbody>
     {% for r in rows %}
-    <tr>
-      <td>{{ r.u.email }}</td>
-      <td>{{ r.u.name }}{% if r.u.company %}<div class="hint">{{ r.u.company }}</div>{% endif %}</td>
-      <td><span class="pill {{ 'pg-blue' if r.u.role == 'admin' else ('pg-amber' if r.u.role == 'vendor' else 'pg-grey') }}">{{ r.u.role }}</span></td>
+    <tr data-role="{{ r.u.role }}" data-group="{{ r.group.id if r.group else '-' }}"
+        data-am="{{ 1 if r.am else 0 }}" data-pm="{{ 1 if r.pm else 0 }}">
+      <td data-v="{{ (r.u.name or r.u.email)|lower }}">{{ r.u.name or "—" }}<span class="sub">{{ r.u.email }}</span>{% if r.u.company %}<span class="sub">{{ r.u.company }}</span>{% endif %}</td>
+      <td data-v="{{ r.u.role }}"><span class="pill {{ 'pg-blue' if r.u.role == 'admin' else ('pg-amber' if r.u.role == 'vendor' else 'pg-grey') }}">{{ r.u.role }}</span></td>
+      <td data-v="{{ r.group.name|lower if r.group else '' }}">
+        {% if r.group %}<a href="/admin/groups/{{ r.group.id }}">{{ r.group.name }}</a>
+          {% if r.own %}<span class="sub own" title="Set on their own account instead of from the group">own {{ r.own|join(", ") }}</span>{% endif %}
+        {% else %}<span class="hint">—</span>{% endif %}
+      </td>
+      <td data-v="{{ (r.am ~ ' ' ~ r.pm)|trim|lower }}" style="white-space:nowrap">
+        {% if r.am %}<span class="chip" title="Account manager — NetSuite sales rep">AM · {{ r.am }}</span>{% endif %}
+        {% if r.pm %}<span class="chip" title="Product manager">PM · {{ r.pm }}</span>{% endif %}
+        {% if not r.am and not r.pm %}<span class="hint">—</span>{% endif %}
+      </td>
       <td>
-        {% if r.areas %}
+        {% if r.u.role == 'admin' %}<span class="hint">everything — admins always see every report and tool</span>
+        {% elif r.areas %}
           {% for t in r.areas %}<span class="chip">{{ t }}</span>{% endfor %}
           {% if 'sell_in' in r.caps %}<span class="chip">+ sell-in</span>{% endif %}
           {% if 'sell_in_value' in r.caps %}<span class="chip">+ sell-in $</span>{% endif %}
@@ -39,22 +81,22 @@
           <span class="hint">none</span>
         {% endif %}
       </td>
-      <td>
+      <td data-v="{{ 'all' if r.brands is none else (r.brands|join(', ')|lower or 'none') }}">
         {% if r.brands is none %}<span class="hint">all</span>
         {% elif r.brands %}{% for b in r.brands %}<span class="chip">{{ b }}</span>{% endfor %}
         {% else %}<span class="pill pg-red">none</span>{% endif %}
       </td>
-      <td>{{ r.regions|join(", ") }}</td>
-      <td>
+      <td data-v="{{ r.regions|join(', ') }}">{{ r.regions|join(", ") }}</td>
+      <td data-v="{{ r.status[1] }}">
         <span class="pill {{ r.status[0] }}">{{ r.status[1] }}</span>
       </td>
-      <td style="white-space:nowrap">
+      <td style="white-space:nowrap" data-v="{{ r.u.last_login.timestamp()|int if r.u.last_login else 0 }}">
         {% if r.u.last_login %}<span title="{{ r.u.last_login|sydney_dt }}{% if r.u.last_login_ip %} · {{ r.u.last_login_ip }}{% endif %}">{{ r.ago }}</span>
           <div class="hint">{{ r.u.last_login|sydney_dt }} · {{ r.u.login_count or 0 }} sign-in{{ '' if (r.u.login_count or 0) == 1 else 's' }}</div>
         {% else %}<span class="hint">never</span>{% endif %}
         {% if r.failed %}<div><span class="pill pg-red" title="Failed sign-ins with this email since their last successful one (last 30 days)">{{ r.failed }} failed</span></div>{% endif %}
       </td>
-      <td style="white-space:nowrap">{% if r.u.last_seen_at %}<span title="{{ r.u.last_seen_at|sydney_dt }}">{{ r.seen_ago }}</span>{% else %}<span class="hint">—</span>{% endif %}</td>
+      <td style="white-space:nowrap" data-v="{{ r.u.last_seen_at.timestamp()|int if r.u.last_seen_at else 0 }}">{% if r.u.last_seen_at %}<span title="{{ r.u.last_seen_at|sydney_dt }}">{{ r.seen_ago }}</span>{% else %}<span class="hint">—</span>{% endif %}</td>
       <td><a href="/admin/users/{{ r.u.id }}">Edit</a></td>
     </tr>
     {% endfor %}
@@ -64,4 +106,67 @@
 <p class="hint">No accounts yet. Everyone is signing in with the shared login —
   create your own admin account, check it works, then have the shared password removed.</p>
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Users list: click a heading to sort (again to reverse), find box and filters.
+// Sort and the filters (not the find box) are remembered for this browser.
+(function(){
+  var t = document.getElementById('utTable');
+  if(!t) return;
+  var body = t.tBodies[0], rows = Array.prototype.slice.call(body.rows);
+  var heads = t.tHead.rows[0].cells, KEY = 'admin_users_view';
+  var find = document.getElementById('utFind'), fr = document.getElementById('utRole'),
+      fg = document.getElementById('utGroup'), fs = document.getElementById('utSales'),
+      cnt = document.getElementById('utCount');
+  var st = {}; try { st = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch(e) {}
+  function save(){ try { localStorage.setItem(KEY, JSON.stringify(st)); } catch(e) {} }
+
+  function sortBy(col, dir){
+    var h = heads[col], num = h.getAttribute('data-sort') === 'num';
+    rows.sort(function(a, b){
+      var x = a.cells[col].getAttribute('data-v') || '', y = b.cells[col].getAttribute('data-v') || '';
+      if(!num && (!x || !y)) return x ? -1 : y ? 1 : 0;      // blanks (no group, no sales role) always last
+      var c = num ? (parseFloat(x) || 0) - (parseFloat(y) || 0) : x.localeCompare(y, undefined, {numeric: true});
+      return dir === 'desc' ? -c : c;
+    });
+    rows.forEach(function(r){ body.appendChild(r); });
+    Array.prototype.forEach.call(heads, function(c){ c.removeAttribute('aria-sort'); });
+    h.setAttribute('aria-sort', dir === 'desc' ? 'descending' : 'ascending');
+  }
+  Array.prototype.forEach.call(heads, function(h, i){
+    if(!h.hasAttribute('data-sort')) return;
+    h.tabIndex = 0;
+    function go(){
+      // dates open newest first; text A–Z
+      var first = h.getAttribute('data-sort') === 'num' ? 'desc' : 'asc';
+      var dir = st.col === i ? (st.dir === 'asc' ? 'desc' : 'asc') : first;
+      st.col = i; st.dir = dir; save(); sortBy(i, dir);
+    }
+    h.addEventListener('click', go);
+    h.addEventListener('keydown', function(e){ if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); go(); } });
+  });
+
+  function filter(){
+    var q = find.value.trim().toLowerCase().split(/\s+/).filter(Boolean), n = 0;
+    rows.forEach(function(r){
+      var text = r.textContent.toLowerCase();
+      var ok = q.every(function(w){ return text.indexOf(w) >= 0; }) &&
+               (!fr.value || r.getAttribute('data-role') === fr.value) &&
+               (!fg.value || r.getAttribute('data-group') === fg.value) &&
+               (!fs.value || r.getAttribute('data-' + fs.value) === '1');
+      r.hidden = !ok; if(ok) n++;
+    });
+    cnt.textContent = n === rows.length ? rows.length + ' users' : n + ' of ' + rows.length + ' users';
+    st.role = fr.value; st.group = fg.value; st.sales = fs.value; save();
+  }
+  [find, fr, fg, fs].forEach(function(el){ el.addEventListener('input', filter); el.addEventListener('change', filter); });
+  fr.value = st.role || '';
+  fg.value = Array.prototype.some.call(fg.options, function(o){ return o.value === st.group; }) ? st.group : '';
+  fs.value = st.sales || '';
+  if(st.col != null && heads[st.col] && heads[st.col].hasAttribute('data-sort')) sortBy(st.col, st.dir);
+  filter();
+})();
+</script>
 {% endblock %}

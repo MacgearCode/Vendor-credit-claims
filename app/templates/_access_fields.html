@@ -1,0 +1,80 @@
+{# Access ticks shared by the user form and the group form (user, 2026-12-04).
+   Expects: report_keys, tool_keys, area_labels, cap_keys, cap_labels, vendor_caps, selected,
+   sel_caps, brand_choices, brand_warn, sel_brands, regions, sel_regions; `who` ("this person" /
+   "members"); with_group + own (user form only): a "Set differently for this person" switch per
+   section — unticked = the section follows the group and its ticks show the group's. #}
+{% macro own_switch(sec) %}{% if with_group %}
+    <label class="chk own-tgl" data-own="{{ sec }}" hidden>
+      <input type="checkbox" name="own_{{ sec }}" {{ 'checked' if own[sec] }}>
+      <span>Set differently for this person <span class="hint">— otherwise the group's ticks apply and follow later changes to the group</span></span>
+    </label>
+{% endif %}{% endmacro %}
+
+  <fieldset class="split-group wide" id="areabox">
+    <legend>Reports {{ who }} can open</legend>
+    {{ own_switch("access") }}
+    {% for k in report_keys %}
+    <label class="chk">
+      <input type="checkbox" name="tools" value="{{ k }}" {{ 'checked' if k in selected }}>
+      {{ area_labels[k] }}
+    </label>
+    {% endfor %}
+  </fieldset>
+
+  <fieldset class="split-group wide" id="toolbox">
+    <legend>Tools {{ who }} can use</legend>
+    {% for k in tool_keys %}
+    <label class="chk">
+      <input type="checkbox" name="tools" value="{{ k }}" data-internal {{ 'checked' if k in selected }}>
+      {{ area_labels[k] }}
+    </label>
+    {% endfor %}
+    <p class="hint" id="vendortoolnote" hidden>Tools are internal — a vendor can never be given one.</p>
+  </fieldset>
+
+  <fieldset class="split-group wide" id="capbox">
+    <legend>Extra data in reports</legend>
+    {% for k in cap_keys %}
+    <label class="chk">
+      <input type="checkbox" name="tools" value="{{ k }}" {{ 'checked' if k in sel_caps }}
+             {{ 'data-staffonly' if k not in vendor_caps }}>
+      {{ cap_labels[k] }}
+    </label>
+    {% endfor %}
+    <p class="hint" id="caphint">Without these, reports show retailer sell-through and stock only.
+       Sell-in $ needs sell-in units; margin needs sell-in $. Vendors can only ever have quantities.</p>
+  </fieldset>
+
+  <fieldset class="split-group wide" id="brandbox">
+    <legend>Brands {{ who }} can see</legend>
+    {{ own_switch("brands") }}
+    <p class="hint" id="brandhint-staff">Leave every brand unticked to see <strong>all brands</strong>.
+       Tick some to limit staff to just those.</p>
+    <p class="hint" id="brandhint-vendor" hidden><strong>A vendor sees only the brands ticked here</strong> —
+       with none ticked they see nothing. Tick every brand their company owns (e.g. Anker + Eufy).</p>
+    {% if brand_warn %}<p class="banner warn">{{ brand_warn }}</p>{% endif %}
+    <div class="brandtools">
+      <input type="search" id="brandfilter" placeholder="Filter brands…" aria-label="Filter brands">
+      <span class="hint" id="brandcount"></span>
+    </div>
+    <div class="brandgrid" id="brandgrid">
+      {% for b in brand_choices %}
+      <label class="chk" data-name="{{ b|lower }}">
+        <input type="checkbox" name="brands" value="{{ b }}" {{ 'checked' if b in sel_brands }}>
+        {{ b }}
+      </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  <fieldset class="split-group wide" id="regionbox">
+    <legend>Regions</legend>
+    {{ own_switch("regions") }}
+    {% for r in regions %}
+    <label class="chk">
+      <input type="checkbox" name="regions" value="{{ r }}" {{ 'checked' if r in sel_regions }}>
+      {{ r }}
+    </label>
+    {% endfor %}
+    <p class="hint">Unticking both is the same as ticking both.</p>
+  </fieldset>

@@ -210,6 +210,27 @@ class User(Base):
     # The person's own choices from My settings (user, 2026-12-04), JSON: {"region": "NZ",
     # "home_view": "pm"}. NULL / a missing key = the site default. See main.user_prefs.
     prefs: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # User group (user, 2026-12-04): access the person follows unless their own column above
+    # is set — allowed_tools / allowed_brands / allowed_regions NULL = "same as the group".
+    # Joined so the detached copy the auth middleware keeps still has it. See perms.py.
+    group_id: Mapped[int | None] = mapped_column(ForeignKey("user_groups.id"), nullable=True)
+    group: Mapped["UserGroup | None"] = relationship(lazy="joined")
+
+
+class UserGroup(Base):
+    """A named set of access (reports / tools / extra data, brands, regions) that people can
+    be put in, e.g. "Product managers" or "Anker vendor" (user, 2026-12-04). Members follow
+    it section by section unless that section is set on their own account. A group is for
+    one role (staff or vendor): perms clamps it by the member's role like any other grant."""
+    __tablename__ = "user_groups"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String, unique=True)
+    description: Mapped[str] = mapped_column(String, default="")
+    role: Mapped[str] = mapped_column(String, default="user")          # user|vendor
+    allowed_tools: Mapped[str | None] = mapped_column(Text, nullable=True)
+    allowed_brands: Mapped[str | None] = mapped_column(Text, nullable=True)
+    allowed_regions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
 class AuthEvent(Base):

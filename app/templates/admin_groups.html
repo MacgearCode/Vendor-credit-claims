@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{# User groups list (user, 2026-12-04). Admin only (middleware: /admin/...). #}
+{% block title %}User groups{% endblock %}
+{% block brandword %}Users{% endblock %}
+{% block nav %}
+  <a href="/admin/users">Users</a>
+  <a class="btn" href="/admin/groups/new">+ New group</a>
+{% endblock %}
+
+{% block content %}
+<h1 class="home-title">User groups</h1>
+<p class="hint">A group is a ready-made set of access — reports and tools, extra data, brands and regions.
+  Put someone in a group from their user page and they get all of it; change the group and every
+  member changes with it. Any section can still be set differently for one person on their own page.</p>
+
+{% if rows %}
+<table class="grid">
+  <thead><tr><th>Group</th><th>For</th><th>Members</th><th>Reports &amp; tools</th><th>Brands</th><th>Regions</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td><strong>{{ r.g.name }}</strong>{% if r.g.description %}<div class="hint">{{ r.g.description }}</div>{% endif %}</td>
+      <td><span class="pill {{ 'pg-amber' if r.g.role == 'vendor' else 'pg-grey' }}">{{ 'vendors' if r.g.role == 'vendor' else 'staff' }}</span></td>
+      <td>{% if r.members %}<span title="{{ r.members|map(attribute='email')|join(', ') }}">{{ r.members|length }}</span>
+          <div class="hint">{% for m in r.members[:4] %}{{ m.name or m.email }}{{ ", " if not loop.last }}{% endfor %}{% if r.members|length > 4 %} +{{ r.members|length - 4 }}{% endif %}</div>
+        {% else %}<span class="hint">0</span>{% endif %}</td>
+      <td>{% for a in r.areas %}<span class="chip">{{ a }}</span>{% else %}<span class="hint">none</span>{% endfor %}
+        {% if 'sell_in' in r.caps %}<span class="chip">+ sell-in</span>{% endif %}
+        {% if 'sell_in_value' in r.caps %}<span class="chip">+ sell-in $</span>{% endif %}
+        {% if 'margin' in r.caps %}<span class="chip">+ margin</span>{% endif %}</td>
+      <td>{% for b in r.brands %}<span class="chip">{{ b }}</span>{% else %}{% if r.g.role == 'vendor' %}<span class="pill pg-red">none</span>{% else %}<span class="hint">all</span>{% endif %}{% endfor %}</td>
+      <td>{{ r.regions|join(", ") }}</td>
+      <td><a href="/admin/groups/{{ r.g.id }}">Edit</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="hint">No groups yet. <a href="/admin/groups/new">Create the first one</a> — e.g. "Product managers",
+  "Account managers", "Finance" or "Anker vendor".</p>
+{% endif %}
+{% endblock %}

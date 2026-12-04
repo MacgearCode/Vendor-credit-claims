@@ -14,6 +14,14 @@ st_weekly, field, ageing, items, st_table, sell_through, promos, vendor_bills) o
 Add an entry with every commit people would notice. Everything above the first
 "##" is ignored.
 
+## 2026-12-04 | User groups, and an easier Users page | admin | feature
+- Users can be put in a group (Admin → User groups) that gives them a ready-made set of reports, tools, extra data, brands and regions. Change the group and everyone in it changes too.
+- Any part can still be set differently for one person: tick "Set differently for this person" on their page.
+- The Users page sorts by any column (click the heading), shows each person's group and whether they're an account manager or product manager, and has a find box and filters.
+
+## 2026-12-04 | Glass look: background colours work with every palette
+- The background colours in the glass look now change the page with the Teal and Violet colours too, not just Blue.
+
 ## 2026-12-04 | My settings | | feature
 - Click your name at the bottom of the side menu to open My settings.
 - Choose your default country: reports with an Australia / New Zealand switch open on it, on any computer you sign in from. You can still switch on the page.
