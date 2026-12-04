@@ -51,6 +51,22 @@
   .h-monthlink{text-decoration:none;font-weight:700;cursor:pointer}
   .h-sec-h{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:26px 0 12px;flex-wrap:wrap}
   .h-sec-h h2{margin:0;font-size:19px;font-weight:800;letter-spacing:-.01em}
+  /* Load-in motion (trial, 2026-12-04): cards rise in, charts sweep left to right, the dial
+     arc fills, bars grow, numbers count up (JS countUp below). Motion only: the look itself
+     stays with the optional glass button. Off for anyone with "reduce motion" set. */
+  .h-region .big,.h-mini .v{font-variant-numeric:tabular-nums}
+  @media (prefers-reduced-motion:no-preference){
+    .h-in{animation:hIn .55s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:calc(var(--i,0) * 55ms)}
+    .h-region .r-chart svg,.h-st svg{animation:hReveal 1.2s cubic-bezier(.45,0,.2,1) .15s backwards}
+    .h-arc{stroke-dasharray:1 1;animation:hArc 1.2s cubic-bezier(.3,.7,.2,1) .2s backwards}
+    .h-tick{animation:hFade .45s ease 1.1s backwards}
+    .r-sharebar i{transform-origin:left center;animation:hGrow .8s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:calc(.1s + var(--i,0) * 45ms)}
+  }
+  @keyframes hIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+  @keyframes hReveal{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+  @keyframes hArc{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+  @keyframes hFade{from{opacity:0}to{opacity:1}}
+  @keyframes hGrow{from{transform:scaleX(0)}to{transform:none}}
   @media (max-width:900px){.h-regions,.h-lead{grid-template-columns:1fr}}
   @media (max-width:640px){.h-mini .v{font-size:16px}}
 </style>
@@ -116,9 +132,9 @@
   <a class="r-card h-region" href="/reports/open-orders?region={{ rg }}" style="text-decoration:none;color:inherit;display:block">
     <p class="r-eyebrow">{{ 'Australia' if rg == 'AU' else 'New Zealand' }}{% if oo.money %} · {{ 'NZD' if rg == 'NZ' else 'AUD' }} ex GST{% endif %}</p>
     {% if oo.money %}
-    <div class="big">{{ p }}{{ '{:,.0f}'.format(o.value) }}<small>open · {{ (100 - o.ready_value / o.value * 100)|round|int if o.value else 0 }}% back-ordered</small></div>
+    <div class="big"><span data-cu="{{ o.value }}" data-cur="{{ 'NZD' if rg == 'NZ' else 'AUD' }}" data-k="full">{{ p }}{{ '{:,.0f}'.format(o.value) }}</span><small>open · {{ (100 - o.ready_value / o.value * 100)|round|int if o.value else 0 }}% back-ordered</small></div>
     {% else %}
-    <div class="big">{{ '{:,}'.format(o.lines) }}<small>lines to pick</small></div>
+    <div class="big"><span data-cu="{{ o.lines }}" data-k="int">{{ '{:,}'.format(o.lines) }}</span><small>lines to pick</small></div>
     {% endif %}
     <div class="h-mini">
       <div><div class="l">Picking lines</div><div class="v">{{ '{:,}'.format(o.lines) }}</div><div class="s r-muted">{{ '{:,}'.format(o.orders) }} orders</div></div>
@@ -196,6 +212,27 @@
 <script>
 (function () {
   "use strict";
+  // Count-up (motion trial, 2026-12-04): any [data-cu] figure rolls from 0 to its value in
+  // ~1.1s, eased, in the same format it ends on. Each element runs once; re-rendered cards
+  // (Month / Quarter / Year switch) are new elements and roll again. Skipped for reduce-motion.
+  var MOTION = !(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  function countUp(root) {
+    if (!MOTION || !root) return;
+    root.querySelectorAll("[data-cu]:not([data-cu-done])").forEach(function (el) {
+      el.setAttribute("data-cu-done", "");
+      var v = +el.getAttribute("data-cu"), cur = el.getAttribute("data-cur"), k = el.getAttribute("data-k"), end = el.textContent, t0 = null;
+      if (!isFinite(v) || !v) return;
+      function f(x) { return k === "pct" ? x.toFixed(0) + "%" : k === "int" ? RPT.int(x) : RPT.money(x, cur, k === "full"); }
+      function step(ts) {
+        if (t0 == null) t0 = ts;
+        var p = Math.min(1, (ts - t0) / 1100), e = 1 - Math.pow(1 - p, 3);
+        el.textContent = p < 1 ? f(v * e) : end;
+        if (p < 1) requestAnimationFrame(step);
+      }
+      el.textContent = f(0);
+      requestAnimationFrame(step);
+    });
+  }
   var now = new Date(), h = now.getHours();
   document.getElementById("today").textContent = now.toLocaleDateString("en-AU", {weekday: "long", day: "numeric", month: "long", year: "numeric"}) +
     {% if sales %}{{ (' · ' ~ sales.fy ~ ' ' ~ sales.fq)|tojson }}{% else %}""{% endif %};
@@ -218,6 +255,10 @@
   var col = {acc: RPT.css("--r-accent"), muted: RPT.css("--r-muted"), amb: RPT.css("--r-amber"), pos: RPT.css("--r-pos"),
              warn: RPT.css("--r-warn") || RPT.css("--r-amber"), ink: RPT.css("--r-ink"), track: RPT.css("--r-line-2")};
 
+  // count-up attributes for a figure (see countUp at the end); none when there's no number
+  function cu(v, cur, k) {
+    return v == null ? "" : ' data-cu="' + v + '"' + (cur ? ' data-cur="' + cur + '"' : "") + (k ? ' data-k="' + k + '"' : "");
+  }
   function growth(g) {
     var d = RPT.delta(g);
     return '<span class="' + d.cls + '">' + d.arrow + " " + d.txt + "</span>";
@@ -238,17 +279,17 @@
       if (v <= 0) return "";
       var e = pt(v, 80);
       return '<path d="M20 100 A80 80 0 0 1 ' + e[0].toFixed(2) + " " + e[1].toFixed(2) + '" fill="none" stroke="' + colr +
-        '" stroke-width="16" stroke-linecap="butt"' + (op ? ' opacity="' + op + '"' : "") + "/>";
+        '" stroke-width="16" stroke-linecap="butt" class="h-arc" pathLength="1"' + (op ? ' opacity="' + op + '"' : "") + "/>";
     }
     var ahead = (closed || pace == null ? b.value : pace) >= b.target, colr = ahead ? col.pos : col.warn;
     var t1 = pt(b.target, 66), t2 = pt(b.target, 96), tl = pt(b.target, 112);
     var svg = '<svg viewBox="-34 -16 268 136" role="img" aria-label="' + b.to_target.toFixed(0) + "% of " + RPT.money(b.target, cur) + ' target">' +
       '<path d="M20 100 A80 80 0 0 1 180 100" fill="none" stroke="' + col.track + '" stroke-width="16"/>' +
       (pace != null && pace > b.value ? arc(pace, "", colr, 0.3) : "") + arc(b.value, "", colr) +
-      '<line x1="' + t1[0].toFixed(2) + '" y1="' + t1[1].toFixed(2) + '" x2="' + t2[0].toFixed(2) + '" y2="' + t2[1].toFixed(2) +
+      '<g class="h-tick"><line x1="' + t1[0].toFixed(2) + '" y1="' + t1[1].toFixed(2) + '" x2="' + t2[0].toFixed(2) + '" y2="' + t2[1].toFixed(2) +
         '" stroke="' + col.ink + '" stroke-width="3"/>' +
-      '<text x="' + tl[0].toFixed(1) + '" y="' + tl[1].toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + col.muted + '">Target</text>' +
-      '<text x="100" y="86" text-anchor="middle" font-size="26" font-weight="800" fill="' + col.ink + '">' + b.to_target.toFixed(0) + "%</text>" +
+      '<text x="' + tl[0].toFixed(1) + '" y="' + tl[1].toFixed(1) + '" text-anchor="middle" font-size="10.5" fill="' + col.muted + '">Target</text></g>' +
+      '<text x="100" y="86" text-anchor="middle" font-size="26" font-weight="800" fill="' + col.ink + '"' + cu(b.to_target, "", "pct") + '>' + b.to_target.toFixed(0) + "%</text>" +
       '<text x="100" y="104" text-anchor="middle" font-size="11" fill="' + col.muted + '">of target</text>' +
       '<text x="20" y="117" text-anchor="middle" font-size="10.5" fill="' + col.muted + '">0</text>' +
       '<text x="180" y="117" text-anchor="middle" font-size="10.5" fill="' + col.muted + '">' + RPT.money(max, cur) + "</text></svg>";
@@ -260,7 +301,7 @@
       (left > 0 ? RPT.money(left, cur) + (closed ? " short" : " to go") : RPT.money(-left, cur) + " over") + "</div></div>";
   }
   function mini(label, b, cur) {
-    return '<div><div class="l">' + label + '</div><div class="v">' + RPT.money(b.value, cur) + '</div><div class="s">' + growth(b.growth) + " vs LY" +
+    return '<div><div class="l">' + label + '</div><div class="v"' + cu(b.value, cur) + '>' + RPT.money(b.value, cur) + '</div><div class="s">' + growth(b.growth) + " vs LY" +
       (b.to_target != null ? " · " + b.to_target.toFixed(0) + "% tgt" : "") + "</div></div>";
   }
 
@@ -293,13 +334,13 @@
       (MARGIN && M.gp_pct != null ? '<span class="r-chip" title="Net profit % on gross' + (M.np_net_pct != null ? ' · ' + M.np_net_pct.toFixed(1) + '% on net sales' : '') +
         (M.np_gl_missing ? ' — this month’s freight and vendor rebates aren’t loaded yet, so they aren’t in it' : '') + '">NP <b>&nbsp;' + M.gp_pct.toFixed(1) + "%" +
         (M.np_gl_missing ? "*" : "") + "</b></span>" : "") + "</div></div>" +
-      '<div class="h-top"><div class="h-main"><div class="big">' + RPT.money(M.value, cur, true) + "<small>LY " + RPT.money(M.ly, cur) + "</small></div>" +
+      '<div class="h-top"><div class="h-main"><div class="big"><span' + cu(M.value, cur, "full") + ">" + RPT.money(M.value, cur, true) + "</span><small>LY " + RPT.money(M.ly, cur) + "</small></div>" +
       '<div class="r-meta" style="margin:0 0 10px">' + paceTxt + (CLOSED ? "" : '<span class="r-chip">Today <b>&nbsp;' + RPT.money(R.today, cur) + "</b></span>") +
         (icAmt ? '<span class="r-chip" title="Sales to MacGear NZ on the sales account — not counted as revenue here. Add it to match a NetSuite search that includes intercompany.">Excl. ' +
           RPT.money(icAmt, cur) + " intercompany to NZ</span>" : "") + "</div></div>" +
       target(dialB, M.pace, cur, endLbl, monthDone) + "</div>" +
       '<div class="h-mini">' + tiles.join("") +
-        (MARGIN ? '<div><div class="l">' + npLbl + ' net profit</div><div class="v">' + RPT.money(NPB.gp, cur) + '</div><div class="s r-muted">' +
+        (MARGIN ? '<div><div class="l">' + npLbl + ' net profit</div><div class="v"' + cu(NPB.gp, cur) + '>' + RPT.money(NPB.gp, cur) + '</div><div class="s r-muted">' +
           (NPB.gp_pct == null ? "—" : NPB.gp_pct.toFixed(1) + "% on gross" + (NPB.np_net_pct == null ? "" : " · " + NPB.np_net_pct.toFixed(1) + "% on net")) + "</div></div>"
         : '<div><div class="l">Units ' + title.replace(" to date", "") + '</div><div class="v">' + RPT.compact(M.units) + '</div><div class="s r-muted">' + (mode === "m" ? RPT.compact(R.ytd.units) + " " + S.fy : RPT.compact(R.mtd.units) + " this month") + "</div></div>") +
       "</div>" +
@@ -359,6 +400,7 @@
     try { localStorage.setItem("home_chart_mode", m); } catch (e) {}
     renderRegions(m);
     drawCharts(m);
+    countUp(document.getElementById("regions"));
   }
   document.getElementById("chartMode").addEventListener("click", function (e) {
     var b = e.target.closest("[data-m]"); if (b) setMode(b.getAttribute("data-m"));
@@ -373,7 +415,7 @@
       var rows = list.map(function (x, i) {
         var inner = '<span class="n">' + (i + 1) + '</span><span class="nm">' + RPT.esc(x.name) + '</span><span class="val">' + RPT.money(x.value, cur) +
           (MARGIN && x.gp != null && x.value ? "<small>" + (x.gp / x.value * 100).toFixed(1) + "% NP</small>" : "") + "</span>" +
-          '<span class="r-sharebar"><i style="width:' + Math.max(2, x.value / max * 100).toFixed(1) + '%"></i></span>';
+          '<span class="r-sharebar"><i style="--i:' + i + ';width:' + Math.max(2, x.value / max * 100).toFixed(1) + '%"></i></span>';
         return x.code ? '<a class="h-row" href="' + RPT.itemUrl(x.code, r) + '">' + inner + "</a>" : '<div class="h-row">' + inner + "</div>";
       }).join("");
       return '<section class="r-card"><p class="r-eyebrow">' + NAMES[r] + " · " + S.month + (CLOSED ? "" : " to date") + "</p>" +
@@ -395,8 +437,8 @@
   document.getElementById("stSnap").innerHTML = Object.keys(ST).map(function (r) {
     var x = ST[r], d = RPT.delta(RPT.pct(x.units, x.prev));
     return '<section class="r-card"><p class="r-eyebrow">' + ({AU: "Australia", NZ: "New Zealand"})[r] + '</p>' +
-      '<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px"><div><div style="font-size:34px;font-weight:800;letter-spacing:-.03em">' +
-      RPT.int(x.units) + '<small class="r-muted" style="font-size:14px;font-weight:700"> units</small></div><div class="' + d.cls + '" style="font-size:13px;font-weight:700">' +
+      '<div style="display:flex;justify-content:space-between;align-items:flex-end;gap:10px"><div><div style="font-size:34px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums">' +
+      '<span' + cu(x.units, "", "int") + ">" + RPT.int(x.units) + '</span><small class="r-muted" style="font-size:14px;font-weight:700"> units</small></div><div class="' + d.cls + '" style="font-size:13px;font-weight:700">' +
       d.arrow + " " + d.txt + ' vs prior week</div></div><div>' + RPT.spark(x.spark, 120, 40) + "</div></div>" +
       '<div style="margin-top:10px">' + x.top.map(function (t, i) {
         return '<a class="h-row" href="' + RPT.itemUrl(t.code, r) + '"><span class="n">' + (i + 1) + '</span><span class="nm">' + RPT.esc(t.name) +
@@ -404,6 +446,12 @@
       }).join("") + "</div></section>";
   }).join("");
   {% endif %}
+
+  // first load only: cards rise in, staggered down the page; then the figures roll
+  if (MOTION) document.querySelectorAll(".r-wrap .r-card, .r-wrap .h-card").forEach(function (c, i) {
+    c.classList.add("h-in"); c.style.setProperty("--i", Math.min(i, 12));
+  });
+  countUp(document.querySelector(".r-wrap"));
 })();
 </script>
 {% endblock %}

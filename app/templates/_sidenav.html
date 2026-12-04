@@ -1,6 +1,10 @@
-{# Left fly-out site menu, shared by base.html and the self-styled report pages.
-   The page supplies the ☰ button (class "sn-open") in its own top bar; this
-   partial is the drawer, its overlay and the script. Styles: static/sidenav.css.
+{# Site menu, shared by base.html and the self-styled report pages. Styles: static/sidenav.css.
+
+   Floating rail (user, 2026-12-04): an icon rail along the left edge on screens over 700px;
+   hover a section for its reports, the chevron flies it out to the labelled menu. On a phone
+   it's the ☰ fly-out drawer instead (the page's top bar supplies the ☰ button, hidden on
+   wide screens). Both list Home, the report sections (main.nav_groups), Tools and Admin.
+   (An Apple-style dock was tried and parked: docs/parked/dock_nav.html.)
 
    Expects in context: request, and optionally `sn_tool_title` / `sn_tool_nav`
    (the current tool's own links, captured from its {% block nav %}).
@@ -8,8 +12,42 @@
    middleware is the control. #}
 {% set me = current_user(request) %}
 {% set here = request.url.path %}
-{% set my_reports = nav_reports(request) %}
+{% set my_groups = nav_groups(request) %}
 {% set my_tools = nav_tools(request) %}
+{% set is_admin = me and perms.is_admin(me) %}
+{% set admin_links = [{"href": "/admin/users", "title": "Users"}, {"href": "/admin/activity", "title": "Activity log"},
+                      {"href": "/admin/portfolios", "title": "Portfolios"}] %}
+{% set upd_latest = updates_latest(request) %}
+{% set has_page_nav = sn_tool_nav and sn_tool_nav|trim %}
+{% set who = (me.name or me.email) if me else "" %}
+{% set initials = (who.split()[0][0] ~ (who.split()[1][0] if who.split()|length > 1 else ""))|upper if who else "?" %}
+
+{% macro ic(name) -%}
+<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == "home" -%}<path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5h4v5"/>
+{%- elif name == "sales" -%}<path d="M4 19.5h16"/><path d="M5.5 15.5l4-4.2 3 3 5.5-6.3"/><path d="M14.8 8h3.2v3.2"/>
+{%- elif name == "sell_through" -%}<path d="M5 8.5h14l-1.1 10.7a1.2 1.2 0 0 1-1.2 1.1H7.3a1.2 1.2 0 0 1-1.2-1.1z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/>
+{%- elif name == "product" -%}<path d="M12 3.2 20 7.6v8.8L12 20.8 4 16.4V7.6z"/><path d="M4 7.6 12 12l8-4.4"/><path d="M12 12v8.8"/>
+{%- elif name == "field" -%}<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>
+{%- elif name == "more" -%}<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>
+{%- elif name == "tools" -%}<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>
+{%- elif name == "admin" -%}<path d="M12 3.2 19.5 6v5.6c0 4.4-3.2 7.9-7.5 9.4-4.3-1.5-7.5-5-7.5-9.4V6z"/><path d="M9 12l2.2 2.2L15.2 10"/>
+{%- elif name == "page" -%}<path d="M5 6.5h14M5 12h14M5 17.5h9"/>
+{%- elif name == "new" -%}<path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9-1.9 5.1-1.9-5.1-5.1-1.9 5.1-1.9z"/><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>
+{%- elif name == "signout" -%}<path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/>
+{%- elif name == "chev" -%}<path d="M9.5 6l6 6-6 6"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}
+
+{# ---- the sections, as data every style renders: key, title, icon, links ---- #}
+{% set sections = [] %}
+{% for g in my_groups %}{% set _ = sections.append({"key": g.key, "title": g.title, "icon": g.key, "links": g["items"]}) %}{% endfor %}
+{% if my_tools %}{% set _ = sections.append({"key": "tools", "title": "Tools", "icon": "tools", "links": my_tools}) %}{% endif %}
+{% if is_admin %}{% set _ = sections.append({"key": "admin", "title": "Admin", "icon": "admin", "links": admin_links}) %}{% endif %}
+{% macro is_here(links) -%}{% for l in links if here.startswith(l.href) %}1{% endfor %}{%- endmacro %}
+
+{# ================= phone: the ☰ fly-out drawer ================= #}
 <div class="sn-overlay" id="snOverlay" hidden></div>
 <aside class="sn-drawer" id="snDrawer" aria-label="Site menu" aria-hidden="true" inert>
   <div class="sn-head">
@@ -22,39 +60,22 @@
       <a href="/" class="{{ 'sn-active' if here == '/' }}">Home</a>
     </div>
 
-    {% if sn_tool_nav and sn_tool_nav|trim %}
+    {% if has_page_nav %}
     <div class="sn-section sn-toolnav">
       <p class="sn-title">{{ sn_tool_title or "This page" }}</p>
       {{ sn_tool_nav }}
     </div>
     {% endif %}
 
+    {% for s in sections %}
     <div class="sn-section">
-      <p class="sn-title">Reports</p>
-      {% for r in my_reports %}
+      <p class="sn-title">{{ s.title }}</p>
+      {% for r in s.links %}
       <a href="{{ r.href }}" class="{{ 'sn-active' if here.startswith(r.href) }}">{{ r.title }}</a>
       {% endfor %}
     </div>
+    {% endfor %}
 
-    {% if my_tools %}
-    <div class="sn-section">
-      <p class="sn-title">Tools</p>
-      {% for t in my_tools %}
-      <a href="{{ t.href }}" class="{{ 'sn-active' if here.startswith(t.href) }}">{{ t.title }}</a>
-      {% endfor %}
-    </div>
-    {% endif %}
-
-    {% if me and perms.is_admin(me) %}
-    <div class="sn-section">
-      <p class="sn-title">Admin</p>
-      <a href="/admin/users" class="{{ 'sn-active' if here.startswith('/admin/users') }}">Users</a>
-      <a href="/admin/activity" class="{{ 'sn-active' if here.startswith('/admin/activity') }}">Activity log</a>
-      <a href="/admin/portfolios" class="{{ 'sn-active' if here.startswith('/admin/portfolios') }}">Portfolios</a>
-    </div>
-    {% endif %}
-
-    {% set upd_latest = updates_latest(request) %}
     {% if upd_latest %}
     <div class="sn-section">
       <a href="/updates" class="sn-updates {{ 'sn-active' if here == '/updates' }}" data-latest="{{ upd_latest }}">What's new<span class="sn-dot" hidden aria-label="new"></span></a>
@@ -74,10 +95,45 @@
     </div>
   </div>
 </aside>
+
+{# ================= rail: floating along the left edge ================= #}
+<nav class="nr" id="navRail" aria-label="Site menu">
+  <button type="button" class="nr-toggle" id="nrToggle" aria-expanded="false" aria-label="Expand menu" title="Expand menu">{{ ic("chev") }}</button>
+  <a href="/" class="nr-item {{ 'on' if here == '/' }}" title="Home"><span class="nr-ic">{{ ic("home") }}</span><span class="nr-lbl">Home</span></a>
+  {% if has_page_nav %}
+  <div class="nr-group">
+    <button type="button" class="nr-item nr-head" aria-expanded="false"><span class="nr-ic">{{ ic("page") }}</span><span class="nr-lbl">{{ sn_tool_title or "This page" }}</span><span class="nr-chev">{{ ic("chev") }}</span></button>
+    <div class="nr-sub nr-toolnav"><p class="nr-subtitle">{{ sn_tool_title or "This page" }}</p>{{ sn_tool_nav }}</div>
+  </div>
+  {% endif %}
+  <span class="nr-sep"></span>
+  <div class="nr-scroll">
+  {% for s in sections %}{% set on = is_here(s.links) != "" %}
+  <div class="nr-group {{ 'open' if on }}">
+    <button type="button" class="nr-item nr-head {{ 'on' if on }}" aria-expanded="{{ 'true' if on else 'false' }}"><span class="nr-ic">{{ ic(s.icon) }}</span><span class="nr-lbl">{{ s.title }}</span><span class="nr-chev">{{ ic("chev") }}</span></button>
+    <div class="nr-sub">
+      <p class="nr-subtitle">{{ s.title }}</p>
+      {% for r in s.links %}<a href="{{ r.href }}" class="{{ 'on' if here.startswith(r.href) }}">{{ r.title }}</a>{% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+  </div>
+  <div class="nr-foot">
+    {% if upd_latest %}<a href="/updates" class="nr-item nr-new {{ 'on' if here == '/updates' }}" data-latest="{{ upd_latest }}" title="What's new"><span class="nr-ic">{{ ic("new") }}<span class="sn-dot" hidden></span></span><span class="nr-lbl">What's new</span></a>{% endif %}
+    {% if me %}
+    <div class="nr-group nr-me">
+      <button type="button" class="nr-item nr-head" aria-expanded="false" title="{{ who }}"><span class="nr-ic nr-avatar">{{ initials }}</span><span class="nr-lbl nr-who"><b>{{ who }}</b>{% if me.company %}<small>{{ me.company }}</small>{% endif %}</span></button>
+      <div class="nr-sub nr-sub-up"><p class="nr-subtitle">{{ who }}</p><a href="/logout">Sign out</a></div>
+    </div>
+    {% endif %}
+  </div>
+</nav>
+
 <script>
 (function(){
   var drawer=document.getElementById('snDrawer'), overlay=document.getElementById('snOverlay');
   if(!drawer) return;
+  var root=document.documentElement;
   var opener=null;
   function open(btn){
     opener=btn||null;
@@ -104,18 +160,70 @@
     if(e.key==='Escape' && document.body.classList.contains('sn-is-open')) close();
   });
 
+  // ---- rail: the chevron flies the labelled menu out; sections open as an accordion when
+  // expanded, as a fly-out beside the icon when collapsed (hover, focus or click) ----
+  var rail=document.getElementById('navRail'), nrToggle=document.getElementById('nrToggle');
+  function railExpand(on){
+    rail.classList.toggle('expanded', on);
+    nrToggle.setAttribute('aria-expanded', on?'true':'false');
+    nrToggle.setAttribute('aria-label', on?'Collapse menu':'Expand menu');
+    nrToggle.title = on?'Collapse menu':'Expand menu';
+    if(!on) rail.querySelectorAll('.nr-group.flyout').forEach(function(g){ g.classList.remove('flyout'); });
+  }
+  nrToggle.addEventListener('click', function(){ railExpand(!rail.classList.contains('expanded')); });
+  // the rail starts 12px under the top bar, and rides up as the bar scrolls away (pages
+  // where it isn't sticky), never closer than 12px to the top of the window
+  var bar=document.querySelector('header.r-top, header.topbar'), lastTop=-1;
+  function placeRail(){
+    var top = bar ? Math.max(12, Math.round(bar.getBoundingClientRect().bottom) + 12) : 12;
+    if(top!==lastTop){ root.style.setProperty('--nr-top', top+'px'); lastTop=top; }
+  }
+  placeRail();
+  window.addEventListener('scroll', placeRail, {passive:true});
+  window.addEventListener('resize', placeRail);
+  rail.querySelectorAll('.nr-head').forEach(function(h){
+    h.addEventListener('click', function(){
+      var g=h.parentNode;
+      if(rail.classList.contains('expanded')){
+        var o=!g.classList.contains('open'); g.classList.toggle('open', o); h.setAttribute('aria-expanded', o?'true':'false');
+      } else {
+        var f=!g.classList.contains('flyout');
+        rail.querySelectorAll('.nr-group.flyout').forEach(function(x){ x.classList.remove('flyout'); });
+        g.classList.toggle('flyout', f);
+      }
+    });
+  });
+  // moving onto another section drops one a click left open (and its focus)
+  rail.querySelectorAll('.nr-group').forEach(function(g){
+    g.addEventListener('mouseenter', function(){
+      if(rail.classList.contains('expanded')) return;
+      rail.querySelectorAll('.nr-group.flyout').forEach(function(x){ if(x!==g) x.classList.remove('flyout'); });
+      var f=document.activeElement;
+      if(f && rail.contains(f) && !g.contains(f)) f.blur();
+    });
+  });
+  document.addEventListener('click', function(e){
+    if(rail.contains(e.target)) return;
+    railExpand(false);
+  });
+
+  document.addEventListener('keydown', function(e){
+    if(e.key!=='Escape') return;
+    railExpand(false); rail.querySelectorAll('.nr-group.flyout').forEach(function(g){ g.classList.remove('flyout'); });
+  });
+
   // "What's new": a dot until this browser has opened /updates since the newest entry
-  var up=document.querySelector('.sn-updates[data-latest]');
-  if(up){
+  var ups=document.querySelectorAll('[data-latest]');
+  if(ups.length){
     var seen=''; try{ seen=localStorage.getItem('updates_seen')||''; }catch(e){}
-    if(up.getAttribute('data-latest')>seen){
-      up.querySelector('.sn-dot').hidden=false;
+    if(ups[0].getAttribute('data-latest')>seen){
+      ups.forEach(function(u){ var d=u.querySelector('.sn-dot'); if(d) d.hidden=false; });
       document.querySelectorAll('.sn-open').forEach(function(b){ b.classList.add('has-new'); });
     }
   }
 
   // colour palette: the picker beside the light / dark switch (_theme_btn.html)
-  function palette(){ return document.documentElement.getAttribute('data-palette')||''; }
+  function palette(){ return root.getAttribute('data-palette')||''; }
   function markPalette(){
     document.querySelectorAll('.tm-pop [data-palette]').forEach(function(b){
       b.setAttribute('aria-checked', b.getAttribute('data-palette')===palette()?'true':'false'); });
@@ -136,8 +244,8 @@
   document.querySelectorAll('.tm-pop [data-palette]').forEach(function(b){
     b.addEventListener('click', function(){
       var p=b.getAttribute('data-palette');
-      if(p) document.documentElement.setAttribute('data-palette', p);
-      else document.documentElement.removeAttribute('data-palette');
+      if(p) root.setAttribute('data-palette', p);
+      else root.removeAttribute('data-palette');
       try{ if(p) localStorage.setItem('palette', p); else localStorage.removeItem('palette'); }catch(e){}
       markPalette(); closePops();
     });
@@ -148,13 +256,13 @@
   // light / dark: the switch at the top right of each top bar (_theme_btn.html);
   // same localStorage key the shell reads in <head>
   var ts=document.querySelectorAll('[data-theme-toggle]');
-  function isDark(){ return document.documentElement.getAttribute('data-theme')==='dark'; }
+  function isDark(){ return root.getAttribute('data-theme')==='dark'; }
   function paint(){ ts.forEach(function(t){ t.setAttribute('aria-label', isDark()?'Switch to light mode':'Switch to dark mode'); }); }
   paint();
   ts.forEach(function(t){ t.addEventListener('click', function(){
     var dark=!isDark();
-    if(dark) document.documentElement.setAttribute('data-theme','dark');
-    else document.documentElement.removeAttribute('data-theme');
+    if(dark) root.setAttribute('data-theme','dark');
+    else root.removeAttribute('data-theme');
     try{ localStorage.setItem('theme', dark?'dark':'light'); }catch(e){}
     paint();
   }); });

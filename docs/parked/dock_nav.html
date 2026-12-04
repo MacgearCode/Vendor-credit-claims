@@ -1,0 +1,130 @@
+{# PARKED (user, 2026-12-04): Apple-style dock navigation for the Reporting Site.
+   Built and tried on localhost as an alternative to the floating rail; the user liked it but
+   chose the rail for usability (the dock covers the bottom of tables / charts) and asked to
+   keep this for another project. Not included anywhere — reference only.
+
+   Pieces: the icon macro, the dock markup (expects `sections` = [{key,title,icon,links}],
+   `here`, `me`, `who`, `initials`, `upd_latest`, `has_page_nav`, `sn_tool_nav`), its script
+   (magnify toward the pointer, click pops a section up, Esc / outside click closes), and its CSS
+   (uses the menu palette vars --sn-bg / --sn-ink / --sn-line / --sn-hover / --sn-active*).
+   Reserve ~100px at the bottom of the page (body padding-bottom) so the dock never hides content. #}
+
+{% macro ic(name) -%}
+<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == "home" -%}<path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5h4v5"/>
+{%- elif name == "sales" -%}<path d="M4 19.5h16"/><path d="M5.5 15.5l4-4.2 3 3 5.5-6.3"/><path d="M14.8 8h3.2v3.2"/>
+{%- elif name == "sell_through" -%}<path d="M5 8.5h14l-1.1 10.7a1.2 1.2 0 0 1-1.2 1.1H7.3a1.2 1.2 0 0 1-1.2-1.1z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/>
+{%- elif name == "product" -%}<path d="M12 3.2 20 7.6v8.8L12 20.8 4 16.4V7.6z"/><path d="M4 7.6 12 12l8-4.4"/><path d="M12 12v8.8"/>
+{%- elif name == "field" -%}<path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/>
+{%- elif name == "more" -%}<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>
+{%- elif name == "tools" -%}<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>
+{%- elif name == "admin" -%}<path d="M12 3.2 19.5 6v5.6c0 4.4-3.2 7.9-7.5 9.4-4.3-1.5-7.5-5-7.5-9.4V6z"/><path d="M9 12l2.2 2.2L15.2 10"/>
+{%- elif name == "page" -%}<path d="M5 6.5h14M5 12h14M5 17.5h9"/>
+{%- elif name == "new" -%}<path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9-1.9 5.1-1.9-5.1-5.1-1.9 5.1-1.9z"/><path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/>
+{%- elif name == "signout" -%}<path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/>
+{%- elif name == "chev" -%}<path d="M9.5 6l6 6-6 6"/>
+{%- endif -%}
+</svg>
+{%- endmacro %}
+
+{# ================= dock: Apple-style, along the bottom ================= #}
+<nav class="nd" id="navDock" aria-label="Site menu">
+  <div class="nd-bar" id="ndBar">
+    <div class="nd-g"><a href="/" class="nd-it {{ 'on' if here == '/' }}" aria-label="Home"><span class="nd-ic">{{ ic("home") }}</span><span class="nd-tip">Home</span></a></div>
+    {% if has_page_nav %}
+    <div class="nd-g"><button type="button" class="nd-it" aria-expanded="false" aria-label="{{ sn_tool_title or 'This page' }}"><span class="nd-ic">{{ ic("page") }}</span><span class="nd-tip">{{ sn_tool_title or "This page" }}</span></button>
+      <div class="nd-pop nr-toolnav" hidden><p>{{ sn_tool_title or "This page" }}</p>{{ sn_tool_nav }}</div></div>
+    {% endif %}
+    <span class="nd-sep"></span>
+    {% for s in sections %}{% set on = is_here(s.links) != "" %}
+    <div class="nd-g">
+      <button type="button" class="nd-it {{ 'on' if on }}" aria-expanded="false" aria-label="{{ s.title }}"><span class="nd-ic">{{ ic(s.icon) }}</span><span class="nd-tip">{{ s.title }}</span></button>
+      <div class="nd-pop" hidden>
+        <p>{{ s.title }}</p>
+        {% for r in s.links %}<a href="{{ r.href }}" class="{{ 'on' if here.startswith(r.href) }}">{{ r.title }}</a>{% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+    <span class="nd-sep"></span>
+    {% if upd_latest %}<div class="nd-g"><a href="/updates" class="nd-it nd-new {{ 'on' if here == '/updates' }}" data-latest="{{ upd_latest }}" aria-label="What's new"><span class="nd-ic">{{ ic("new") }}<span class="sn-dot" hidden></span></span><span class="nd-tip">What's new</span></a></div>{% endif %}
+    {% if me %}
+    <div class="nd-g">
+      <button type="button" class="nd-it" aria-expanded="false" aria-label="{{ who }}"><span class="nd-ic nd-avatar">{{ initials }}</span><span class="nd-tip">{{ who }}</span></button>
+      <div class="nd-pop nd-pop-r" hidden><p>{{ who }}{% if me.company %} · {{ me.company }}{% endif %}</p><a href="/logout">Sign out</a></div>
+    </div>
+    {% endif %}
+  </div>
+</nav>
+
+
+<script>
+(function(){
+  // ---- dock: icons magnify toward the pointer; a click pops the section up ----
+  var bar=document.getElementById('ndBar');
+  var its=[].slice.call(bar.querySelectorAll('.nd-it'));
+  var still=window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  bar.addEventListener('mousemove', function(e){
+    if(still) return;
+    its.forEach(function(it){
+      var r=it.getBoundingClientRect(), d=Math.abs(e.clientX-(r.left+r.width/2));
+      it.style.setProperty('--s', (1+0.45*Math.max(0, 1-d/120)).toFixed(3));
+    });
+  });
+  bar.addEventListener('mouseleave', function(){ its.forEach(function(it){ it.style.removeProperty('--s'); }); });
+  function dockClose(except){
+    bar.querySelectorAll('.nd-pop').forEach(function(p){ if(p!==except){ p.hidden=true; p.previousElementSibling.setAttribute('aria-expanded','false'); } });
+  }
+  bar.querySelectorAll('button.nd-it').forEach(function(b){
+    b.addEventListener('click', function(e){
+      e.stopPropagation();
+      var p=b.nextElementSibling, show=p.hidden;
+      dockClose(p); p.hidden=!show; b.setAttribute('aria-expanded', show?'true':'false');
+    });
+  });
+  document.addEventListener('click', function(e){ if(!bar.contains(e.target)) dockClose(null); });
+
+  document.addEventListener('keydown', function(e){ if(e.key==='Escape') dockClose(null); });
+})();
+</script>
+
+<style>
+:root{--nv-bg:rgb(255 255 255 / .8);--nv-edge:rgb(255 255 255 / .65);
+  --nv-shadow:0 18px 50px rgb(20 30 50 / .18),0 2px 6px rgb(20 30 50 / .08)}
+[data-theme="dark"]{--nv-bg:rgb(30 36 48 / .8);--nv-edge:rgb(255 255 255 / .09);--nv-shadow:0 18px 50px rgb(0 0 0 / .5)}
+/* dock: along the bottom, icons magnify toward the pointer, sections pop up */
+body{padding-bottom:100px}
+.nd{display:flex}
+.nd{position:fixed;z-index:100;left:0;right:0;bottom:14px;justify-content:center;pointer-events:none;
+  font:14px/1.3 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.nd-bar{pointer-events:auto;display:flex;align-items:flex-end;gap:7px;padding:8px 10px;max-width:calc(100vw - 20px);
+  background:var(--nv-bg);-webkit-backdrop-filter:blur(18px) saturate(1.5);backdrop-filter:blur(18px) saturate(1.5);
+  border:1px solid var(--nv-edge);border-radius:22px;box-shadow:var(--nv-shadow);color:var(--sn-ink)}
+.nd-g{position:relative;display:flex}
+.nd-it{--s:1;position:relative;display:flex;align-items:center;justify-content:center;padding:0;border:0;cursor:pointer;text-decoration:none;
+  width:calc(46px * var(--s));height:calc(46px * var(--s));border-radius:calc(14px * var(--s));
+  background:var(--sn-hover);color:inherit;transition:width .14s ease-out,height .14s ease-out,background .12s}
+.nd-it:hover,.nd-it[aria-expanded="true"]{background:var(--sn-active);color:var(--sn-active-ink)}
+.nd-it.on{color:var(--sn-active-ink)}
+.nd-it.on::after{content:"";position:absolute;bottom:-6px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:currentColor}
+.nd-ic{display:flex;position:relative}
+.nd-ic svg{width:calc(22px * var(--s));height:calc(22px * var(--s))}
+.nd-ic .sn-dot{position:absolute;top:-3px;right:-5px}
+.nd-avatar{font-weight:800;font-size:calc(13px * var(--s))}
+.nd-tip{position:absolute;bottom:calc(100% + 10px);left:50%;translate:-50% 0;padding:5px 10px;border-radius:8px;white-space:nowrap;
+  background:rgb(20 24 32 / .9);color:#fff;font-size:12.5px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .12s}
+.nd-it:hover .nd-tip{opacity:1}
+.nd-it[aria-expanded="true"] .nd-tip{opacity:0}
+.nd-sep{width:1px;align-self:stretch;margin:4px 3px;background:var(--sn-line)}
+.nd-pop{position:absolute;bottom:calc(100% + 14px);left:50%;translate:-50% 0;min-width:240px;padding:8px;
+  background:var(--sn-bg);border:1px solid var(--sn-line);border-radius:16px;box-shadow:var(--nv-shadow);animation:ndPop .18s cubic-bezier(.3,.7,.2,1)}
+.nd-pop[hidden]{display:none}
+.nd-pop-r{left:auto;right:-10px;translate:none}
+.nd-pop p{margin:0 0 4px;padding:2px 10px;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--sn-muted)}
+.nd-pop a{display:block;padding:9px 10px;border-radius:10px;color:var(--sn-ink);text-decoration:none;font-weight:500;font-size:14px;
+  white-space:nowrap;background:none;border:0;box-shadow:none}
+.nd-pop a:hover{background:var(--sn-hover)}
+.nd-pop a.on{background:var(--sn-active);color:var(--sn-active-ink);font-weight:650}
+@keyframes ndPop{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+
+@media (prefers-reduced-motion: reduce){ .nd-it{transition:none} .nd-pop{animation:none !important} }
+</style>

@@ -515,27 +515,27 @@ def _parse_date(v):
 # Add a tile here when a report or tool is added, its key to perms.REPORT_KEYS /
 # TOOL_KEYS and AREA_LABELS, and its URL prefix to _TOOL_PATHS.
 REPORTS = [
-    {"key": "sales", "href": "/reports/sales", "title": "Sales Explorer", "icon": "$",
+    {"key": "sales", "group": "sales", "href": "/reports/sales", "title": "Sales Explorer", "icon": "$",
      "blurb": "Macgear revenue by any period, vs last year — build the table however you like."},
-    {"key": "items", "href": "/reports/items", "title": "Item Explorer", "icon": "◎",
+    {"key": "items", "group": "sales", "href": "/reports/items", "title": "Item Explorer", "icon": "◎",
      "blurb": "Search any product: sell-through, stock and cover by retailer, with trends and insights."},
-    {"key": "st_table", "href": "/reports/table", "title": "Sell-Through Table", "icon": "▦",
+    {"key": "st_table", "group": "sell_through", "href": "/reports/table", "title": "Sell-Through Table", "icon": "▦",
      "blurb": "The weekly workbook as a live table — filter, sort, and download to Excel."},
-    {"key": "st_weekly", "href": "/reports/weekly", "title": "Weekly Sell-Through", "icon": "▤",
+    {"key": "st_weekly", "group": "sell_through", "href": "/reports/weekly", "title": "Weekly Sell-Through", "icon": "▤",
      "blurb": "The consolidated weekly report: sell-through vs sell-in, stock, cover and PO ETAs."},
-    {"key": "sell_through", "href": "/reports/sell-through", "title": "Sell-Through Dashboard", "icon": "◔",
+    {"key": "sell_through", "group": "sell_through", "href": "/reports/sell-through", "title": "Sell-Through Dashboard", "icon": "◔",
      "blurb": "Weekly units, retail value, stock and cover by retailer and product."},
-    {"key": "field", "href": "/reports/field", "title": "Field Activity", "icon": "⚑",
+    {"key": "field", "group": "field", "href": "/reports/field", "title": "Field Activity", "icon": "⚑",
      "blurb": "Mova reps: visits, schedule, photos and display compliance (Harvey Norman core range)."},
-    {"key": "ageing", "href": "/reports/ageing", "title": "Inventory Ageing", "icon": "◷",
+    {"key": "ageing", "group": "product", "href": "/reports/ageing", "title": "Inventory Ageing", "icon": "◷",
      "blurb": "How old Macgear's stock is, day by day — by brand, product and location, at cost."},
-    {"key": "brand_profit", "href": "/reports/brand-profit", "title": "Brand Profitability", "icon": "◩",
+    {"key": "brand_profit", "group": "product", "href": "/reports/brand-profit", "title": "Brand Profitability", "icon": "◩",
      "blurb": "Net profit by PM and brand after customer rebates, freight, vendor rebates and MDF."},
-    {"key": "open_orders", "href": "/reports/open-orders", "title": "Open Orders", "icon": "⧗",
+    {"key": "open_orders", "group": "sales", "href": "/reports/open-orders", "title": "Open Orders", "icon": "⧗",
      "blurb": "What customers have ordered and the warehouse hasn't shipped: value, picking lines, age."},
-    {"key": "gl_mova", "href": "/reports/gl/mova", "title": "GL Accounts — Mova", "icon": "≡",
+    {"key": "gl_mova", "group": "product", "href": "/reports/gl/mova", "title": "GL Accounts — Mova", "icon": "≡",
      "blurb": "Every NetSuite transaction on the Mova recoverable and MDF accrual accounts, with balances."},
-    {"key": "gl_anker", "href": "/reports/gl/anker", "title": "GL Accounts — Anker / Eufy / Soundcore", "icon": "≡",
+    {"key": "gl_anker", "group": "product", "href": "/reports/gl/anker", "title": "GL Accounts — Anker / Eufy / Soundcore", "icon": "≡",
      "blurb": "Every NetSuite transaction on the Anker / Eufy / Soundcore recoverable, claim and CMF accounts."},
 ]
 TOOLS = [
@@ -569,6 +569,26 @@ def nav_reports(request: Request) -> list[dict]:
             and (r["key"] != "brand_profit" or "margin" in caps)]
 
 
+# Menu sections for the reports (user, 2026-12-04): each REPORTS entry's "group", in this
+# order, items in REPORTS order. A report with no / an unknown group lands in "More reports".
+NAV_GROUPS = [
+    ("sales", "Sales reporting"),
+    ("sell_through", "Sell-through reporting"),
+    ("product", "Product reporting"),
+    ("field", "Field"),
+]
+
+
+def nav_groups(request: Request) -> list[dict]:
+    known = {k for k, _ in NAV_GROUPS}
+    mine = nav_reports(request)
+    out = [{"key": k, "title": t, "items": [r for r in mine if r.get("group") == k]} for k, t in NAV_GROUPS]
+    other = [r for r in mine if r.get("group") not in known]
+    if other:
+        out.append({"key": "more", "title": "More reports", "items": other})
+    return [g for g in out if g["items"]]
+
+
 def my_updates(request: Request) -> list[dict]:
     """The update log entries this user may see (areas as the side menu lists them)."""
     user = current_user(request)
@@ -596,6 +616,7 @@ def updates_page(request: Request):
 templates.env.globals["updates_latest"] = updates_latest
 templates.env.globals["nav_tools"] = nav_tools
 templates.env.globals["nav_reports"] = nav_reports
+templates.env.globals["nav_groups"] = nav_groups
 
 
 def _home_views(user) -> list[dict]:

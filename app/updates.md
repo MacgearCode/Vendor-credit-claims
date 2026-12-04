@@ -14,6 +14,14 @@ st_weekly, field, ageing, items, st_table, sell_through, promos, vendor_bills) o
 Add an entry with every commit people would notice. Everything above the first
 "##" is ignored.
 
+## 2026-12-04 | New site menu: a floating rail, reports grouped | | feature
+- The menu now floats down the left edge as a strip of icons. Hover an icon to see its reports and click one to go straight there; the arrow at the top opens the full menu with names.
+- Reports are grouped: Sales reporting (Sales Explorer, Item Explorer, Open Orders), Sell-through reporting (table, weekly, dashboard) and Product reporting (Inventory Ageing, Brand Profitability, GL Accounts). Tools and Admin are as before.
+- On a phone it's still the menu button at the top left.
+
+## 2026-12-04 | Home page: charts and figures animate in | |
+- The home page now eases in as it loads: the charts draw from left to right, the target dials sweep up and the figures count up. Switching Month / Quarter / Year plays it again. It's off if your computer is set to reduce motion.
+
 ## 2026-12-04 | PDF Bill Upload: Mova lines go to MDF accrual | vendor_bills
 - Mova lines on Amazon Advertising bills now use the item "MDF accrual - Mova Spacewalker Vendor" (account 22195 MDF Accrual - Mova Spacewalker). Twelve South and Adonit lines are unchanged (64060).
 

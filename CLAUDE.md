@@ -49,6 +49,10 @@ warehouse host in the droplet `.env` broke the warm-up — compare the host, not
 (`app/main.py`), its key in `perms.REPORT_KEYS` / `TOOL_KEYS` + `AREA_LABELS`
 (and `VENDOR_AREAS` if vendors may have it), and its URL prefix in `_TOOL_PATHS`.
 Miss the last one and staff can reach it by typing the URL (vendors can't — see below).
+Give a report a `group` (`sales` / `sell_through` / `product` / `field`, `main.NAV_GROUPS`) so
+it lands in the right menu section — the floating rail (`_sidenav.html`, user 2026-12-04; ☰
+drawer under 700px). Ungrouped reports fall into "More reports"; `tests/test_nav_groups.py`
+fails until one is given. An Apple-style dock was tried and parked: `docs/parked/dock_nav.html`.
 
 **What's new / update log (2026-10-21).** `/updates` lists `app/updates.md`, newest first
 (`app/updates.py`). **With every commit people would notice, add an entry there in the same
