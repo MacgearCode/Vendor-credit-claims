@@ -14,6 +14,10 @@ st_weekly, field, ageing, items, st_table, sell_through, promos, vendor_bills) o
 Add an entry with every commit people would notice. Everything above the first
 "##" is ignored.
 
+## 2026-12-05 | View the site as a vendor | admin | feature
+- Admin → View as vendor shows the site exactly as a vendor would see it, without making an account: pick their brands and reports, or copy an existing vendor account or group ("View as this vendor" on their user page).
+- An orange bar shows while you're previewing, with a button to stop. Nothing can be changed while previewing, and it ends by itself after 8 hours. Each preview is in the Activity log.
+
 ## 2026-12-05 | Weekly Sell-Through, Open Orders and Inventory Ageing for brand partners | st_weekly, open_orders, ageing
 - Brand partner accounts can now be given Weekly Sell-Through, Open Orders and Inventory Ageing, for their own brands only.
 - Partners see quantities only: no dollar values anywhere. Open Orders shows open, ready-to-ship and back-ordered units for each retailer and product. Inventory Ageing shows units on hand by age band.

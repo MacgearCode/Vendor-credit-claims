@@ -1,4 +1,6 @@
 """FastAPI app: Macgear Reporting — reports over the warehouse, plus internal tools."""
+import base64
+from types import SimpleNamespace
 import hashlib
 import hmac
 import json
@@ -160,6 +162,57 @@ class LegacyAdmin:
     is_legacy = True
 
 
+# ---- View as a vendor (user, 2026-12-05) ---------------------------------------------
+# An admin sees the site exactly as a vendor would, without a vendor account: a signed
+# cookie holds the vendor's reports, brands and regions, and the middleware swaps in a
+# VendorPreview for the request, so the same perms / SQL scope / page code run as for a
+# real vendor. Read-only: anything but GET is refused while previewing (except Stop), and
+# the preview has no id, so nothing is ever saved against it.
+PREVIEW_COOKIE = "mg_vendor_preview"
+PREVIEW_MAX_AGE = 8 * 3600
+_PREVIEW_STOP = "/preview/stop"
+
+
+class VendorPreview:
+    """Stand-in vendor for an admin's preview. Quacks like a User for perms.py and the
+    templates; no database row, so it can't be edited or logged against."""
+    id = None
+    role = "vendor"
+    active = True
+    group = None
+    group_id = None
+    prefs = None
+    ns_rep_id = None
+    pm_name = None
+    is_preview = True
+
+    def __init__(self, label: str, tools: list, brands: list, regions: list, of_user: int | None = None):
+        self.name = self.company = label or "Vendor preview"
+        self.email = "preview"
+        self.allowed_tools = json.dumps(tools)
+        self.allowed_brands = json.dumps(brands)
+        self.allowed_regions = json.dumps(regions) if regions else None
+        self.brand_list, self.region_list, self.of_user = list(brands), list(regions), of_user
+
+
+def _preview_token(label: str, tools: list, brands: list, regions: list, of_user=None) -> str:
+    raw = json.dumps({"n": label, "t": tools, "b": brands, "r": regions, "u": of_user}, separators=(",", ":"))
+    return sign(base64.urlsafe_b64encode(raw.encode()).decode().rstrip("="), APP_SECRET)   # no "=": cookie-safe
+
+
+def _preview_from_cookie(request: Request):
+    value = unsign(request.cookies.get(PREVIEW_COOKIE, ""), APP_SECRET)
+    if not value:
+        return None
+    try:
+        d = json.loads(base64.urlsafe_b64decode((value + "=" * (-len(value) % 4)).encode()).decode())
+        return VendorPreview(str(d.get("n") or ""), [str(x) for x in d.get("t") or []],
+                             [str(x) for x in d.get("b") or []], [str(x) for x in d.get("r") or []],
+                             d.get("u"))
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
 def _any_users(db: Session) -> bool:
     return db.scalar(select(func.count()).select_from(User)) > 0
 
@@ -235,18 +288,34 @@ async def require_login(request: Request, call_next):
         return await call_next(request)
 
     # Auth off only when there is nothing at all to authenticate against.
+    auth_off = False
     if not APP_PASSWORD:
         db = SessionLocal()
         try:
-            if not _any_users(db):
-                request.state.user = None
-                return await call_next(request)
+            auth_off = not _any_users(db)
         finally:
             db.close()
 
-    user = _user_from_cookie(request)
-    if user is None:
+    user = None if auth_off else _user_from_cookie(request)
+    if user is None and not auth_off:
         return RedirectResponse("/login", status_code=303)
+
+    # Admin viewing the site as a vendor: from here on the request IS that vendor.
+    preview = _preview_from_cookie(request) if (auth_off or perms.is_admin(user)) else None
+    if preview is not None:
+        request.state.real_user = user
+        if path == _PREVIEW_STOP:
+            request.state.user = user
+            return await call_next(request)
+        if request.method not in ("GET", "HEAD"):
+            return templates.TemplateResponse(request, "denied.html", {
+                "message": "You're viewing the site as a vendor, so nothing can be changed. "
+                           "Stop the preview (top of the page) to go back to your own account."},
+                status_code=403)
+        user = preview
+    elif auth_off:
+        request.state.user = None
+        return await call_next(request)
     request.state.user = user
 
     if (path == "/admin" or path.startswith("/admin/")) and not perms.is_admin(user):
@@ -277,6 +346,15 @@ async def require_login(request: Request, call_next):
 
 def current_user(request: Request):
     return getattr(request.state, "user", None)
+
+
+def previewing(request: Request):
+    """The vendor preview in force for this request, else None (for the banner)."""
+    u = getattr(request.state, "user", None)
+    return u if getattr(u, "is_preview", False) else None
+
+
+templates.env.globals["previewing"] = previewing
 
 
 templates.env.globals["current_user"] = current_user
@@ -2984,6 +3062,78 @@ def admin_group_delete(group_id: int, request: Request, db: Session = Depends(ge
 
 
 _GROUP_ATTRS = (("allowed_tools", "access"), ("allowed_brands", "brands"), ("allowed_regions", "regions"))
+
+
+# ---- View as a vendor: start / stop (user, 2026-12-05) -------------------------------------
+def _preview_ctx(request: Request, db: Session, error: str = "") -> dict:
+    try:
+        brands, warn = warehouse.brand_names(), ""
+    except warehouse.WarehouseUnavailable as e:
+        brands, warn = [], _warehouse_error(e)
+    vendors = db.scalars(select(User).where(User.role == "vendor").order_by(User.company, User.email)).all()
+    groups = db.scalars(select(UserGroup).where(UserGroup.role == "vendor").order_by(UserGroup.name)).all()
+    return {"brands": brands, "brand_warn": warn, "error": error, "vendors": vendors, "groups": groups,
+            "areas": [(k, perms.AREA_LABELS[k]) for k in perms.VENDOR_AREAS],
+            "caps": [(k, perms.CAP_LABELS[k]) for k in perms.VENDOR_CAPS], "regions": perms.REGIONS,
+            "vendor_brands": {v.id: perms.effective_brands(v) for v in vendors}}
+
+
+@app.get("/admin/preview-vendor", response_class=HTMLResponse)
+def preview_vendor_form(request: Request, db: Session = Depends(get_db)):
+    """Admin only (middleware: /admin/...). Pick what the vendor would have, or copy a vendor
+    account / vendor group, then browse the site as them."""
+    return templates.TemplateResponse(request, "admin_preview_vendor.html", _preview_ctx(request, db))
+
+
+@app.post("/admin/preview-vendor")
+async def preview_vendor_start(request: Request, db: Session = Depends(get_db)):
+    form = await request.form()
+    of_user = None
+    uid, gid = (form.get("user_id") or "").strip(), (form.get("group_id") or "").strip()
+    if uid.isdigit() or gid.isdigit():
+        # copy an existing vendor account / group exactly as perms resolves it
+        if uid.isdigit():
+            src = db.get(User, int(uid))
+            if src is None or src.role != "vendor":
+                return RedirectResponse("/admin/preview-vendor", status_code=303)
+            of_user, label = src.id, src.company or src.name or src.email
+        else:
+            g = db.get(UserGroup, int(gid))
+            if g is None or g.role != "vendor":
+                return RedirectResponse("/admin/preview-vendor", status_code=303)
+            src = SimpleNamespace(role="vendor", group=g, allowed_tools=None,     # resolves like a member
+                                  allowed_brands=None, allowed_regions=None)
+            label = f"group: {g.name}"
+        tools = perms.effective_access(src) + sorted(perms.effective_caps(src))
+        brands = perms.effective_brands(src) or []
+        regions = perms.effective_regions(src)
+    else:
+        label = (form.get("label") or "").strip()[:60]
+        tools = [k for k in form.getlist("tools") if k in perms.VENDOR_AREAS + perms.VENDOR_CAPS]
+        brands = [b for b in form.getlist("brands") if b]
+        regions = [r for r in form.getlist("regions") if r in perms.REGIONS]
+        if not brands or not tools:
+            return templates.TemplateResponse(request, "admin_preview_vendor.html", _preview_ctx(
+                request, db, "Tick at least one brand and one report."), status_code=400)
+        label = label or ", ".join(brands)
+    regions = regions if set(regions) != set(perms.REGIONS) else []
+    audit.log(db, "vendor_preview", request, actor=current_user(request), email=f"preview: {label}",
+              detail=f"brands {', '.join(brands) or 'none'} · {', '.join(tools)}"
+                     f" · regions {', '.join(regions) or 'all'}")
+    resp = RedirectResponse("/", status_code=303)
+    resp.set_cookie(PREVIEW_COOKIE, _preview_token(label, tools, brands, regions, of_user),
+                    max_age=PREVIEW_MAX_AGE, httponly=True, samesite="lax", secure=request.url.scheme == "https")
+    return resp
+
+
+@app.post(_PREVIEW_STOP)
+def preview_stop(request: Request):
+    """Reached while previewing (the middleware lets it through for the admin behind it)."""
+    p = previewing(request) or _preview_from_cookie(request)
+    back = f"/admin/users/{p.of_user}" if p is not None and p.of_user else "/admin/preview-vendor"
+    resp = RedirectResponse(back, status_code=303)
+    resp.delete_cookie(PREVIEW_COOKIE)
+    return resp
 
 
 def _rep_names() -> dict:

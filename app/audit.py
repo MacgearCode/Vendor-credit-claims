@@ -44,6 +44,7 @@ EVENTS = {
     "group_created": "Group created",
     "group_changed": "Group changed",
     "group_deleted": "Group deleted",
+    "vendor_preview": "Viewed the site as a vendor",
 }
 ACCOUNT_EVENTS = {"account_created", "account_changed", "account_disabled", "account_enabled",
                   "account_deleted", "link_sent", "group_created", "group_changed", "group_deleted"}

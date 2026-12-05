@@ -13,6 +13,14 @@
 {% if u %}
 {% set st = user_status(u) %}
 {% set inviting = not u.password_hash %}
+{% if u.role == 'vendor' %}
+<div class="card" style="display:flex;gap:1rem;align-items:center;flex-wrap:wrap">
+  <p style="margin:0;flex:1 1 300px"><strong>See what they see</strong> — browse the site as this vendor, with their
+    reports and brands as saved (save any changes below first). Nothing can be changed while previewing.</p>
+  <form method="post" action="/admin/preview-vendor" style="margin:0"><input type="hidden" name="user_id" value="{{ u.id }}">
+    <button class="btn" type="submit">View as this vendor</button></form>
+</div>
+{% endif %}
 <div class="card setlink">
   <p><strong>Sign-in</strong> &nbsp;<span class="pill {{ st[0] }}">{{ st[1] }}</span></p>
   {% if set_link %}

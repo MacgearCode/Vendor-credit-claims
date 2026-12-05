@@ -15,7 +15,7 @@
 {% set my_groups = nav_groups(request) %}
 {% set my_tools = nav_tools(request) %}
 {% set is_admin = me and perms.is_admin(me) %}
-{% set admin_links = [{"href": "/admin/users", "title": "Users"}, {"href": "/admin/groups", "title": "User groups"}, {"href": "/admin/activity", "title": "Activity log"},
+{% set admin_links = [{"href": "/admin/users", "title": "Users"}, {"href": "/admin/groups", "title": "User groups"}, {"href": "/admin/activity", "title": "Activity log"}, {"href": "/admin/preview-vendor", "title": "View as vendor"},
                       {"href": "/admin/portfolios", "title": "Portfolios"}] %}
 {% set upd_latest = updates_latest(request) %}
 {% set has_page_nav = sn_tool_nav and sn_tool_nav|trim %}
@@ -300,3 +300,22 @@
   }); });
 })();
 </script>
+
+{# View as a vendor (2026-12-05): a bar over every page while an admin is previewing. #}
+{% set pv = previewing(request) %}
+{% if pv %}
+<div class="pv-bar" role="status">
+  <span>👁 Viewing the site as a vendor: <b>{{ pv.company }}</b>
+    <span class="pv-sub">brands {{ pv.brand_list|join(', ') or 'none' }}{% if pv.region_list %} · {{ pv.region_list|join(', ') }} only{% endif %} · read only</span></span>
+  <form method="post" action="/preview/stop"><button type="submit">Stop viewing as vendor</button></form>
+</div>
+<style>
+  .pv-bar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:9999;display:flex;gap:14px;align-items:center;
+    background:#b45309;color:#fff;padding:8px 10px 8px 16px;border-radius:999px;box-shadow:0 6px 24px rgba(0,0,0,.35);
+    font:600 13px/1.3 system-ui,sans-serif;max-width:calc(100vw - 24px)}
+  .pv-bar .pv-sub{font-weight:400;opacity:.9;margin-left:6px}
+  .pv-bar form{margin:0}
+  .pv-bar button{background:#fff;color:#b45309;border:0;border-radius:999px;padding:6px 12px;font:700 12.5px system-ui,sans-serif;cursor:pointer}
+  @media (max-width:700px){.pv-bar .pv-sub{display:none}}
+</style>
+{% endif %}

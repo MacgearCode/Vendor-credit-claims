@@ -139,6 +139,17 @@ per cell, blanks last), Group + Sales role (AM = `ns_rep_id` → name via `sales
 `pm_name`) columns, find box + role / group / AM-PM filters (sort + filters in `localStorage
 admin_users_view`). Tests: `tests/test_groups.py`.
 
+**View as a vendor (2026-12-05, user's request: see what a vendor sees without a fake account)** —
+`/admin/preview-vendor` (side menu Admin → "View as vendor"; also "View as this vendor" on a vendor's user
+page): pick brands / reports / sell_in / regions, or copy a vendor account or vendor group as perms
+resolves it. Sets signed cookie `mg_vendor_preview` (base64 JSON, 8 h); the middleware, for an ADMIN only
+(or local auth-off), swaps in `main.VendorPreview` (role vendor, id None) as `request.state.user`, so the
+real vendor rules, SQL scope and page code run; the admin is `request.state.real_user`. Read-only: any
+non-GET is 403 while previewing except `POST /preview/stop` (clears the cookie → back to the form or the
+vendor's page). Admin pages are 403 during a preview. Orange bar at the bottom of every page
+(`_sidenav.html`, `previewing()`). Start is logged (`vendor_preview` in the activity log). No usage is
+recorded for the preview (id None). Tests: `tests/test_preview.py`.
+
 **Activity logging (2026-11-19, user's request; admin only)** — `app/audit.py`, `tests/test_audit.py`,
 pages `/admin/activity` (`admin_activity.html`, also in the side menu) and an Activity card on
 `/admin/users/<id>`; the users list shows last sign-in (ago + date, count, IP on hover), last active

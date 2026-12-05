@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{# View as a vendor (user, 2026-12-05). Admin only (middleware: /admin/...). #}
+{% block title %}View as vendor{% endblock %}
+{% block brandword %}Users{% endblock %}
+{% block nav %}
+  <a href="/admin/users">Users</a>
+  <a href="/admin/groups">User groups</a>
+{% endblock %}
+
+{% block content %}
+<style>
+  .pv-brands{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 14px;max-height:320px;overflow:auto;
+    padding:8px;border:1px solid var(--line, #ccc);border-radius:8px;margin-top:6px}
+  .pv-brands label,.pv-ticks label{display:flex;gap:6px;align-items:center;font-weight:normal}
+  .pv-ticks{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+  .pv-quick td form{margin:0}
+</style>
+
+<h1 class="home-title">View as a vendor</h1>
+<p class="hint">See the site exactly as a vendor would, without making an account for it: their reports, only their
+  brands, and only quantities where a vendor gets quantities. A bar across the top shows while you're previewing,
+  with a button to stop. Nothing can be changed while previewing, and it ends by itself after 8 hours.</p>
+
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+{% if vendors or groups %}
+<h2>Copy a vendor account or group</h2>
+<table class="grid pv-quick">
+  <thead><tr><th>Vendor</th><th>Brands</th><th>Reports</th><th></th></tr></thead>
+  <tbody>
+  {% for v in vendors %}
+    <tr>
+      <td>{{ v.company or v.name or v.email }}<span class="hint" style="display:block">{{ v.email }}{% if not v.active %} · disabled{% endif %}</span></td>
+      <td>{% for b in vendor_brands[v.id] or [] %}<span class="chip">{{ b }}</span>{% else %}<span class="pill pg-red">none</span>{% endfor %}</td>
+      <td>{% for a in perms.effective_access(v) %}<span class="chip">{{ perms.AREA_LABELS[a].split(' (')[0] }}</span>{% else %}<span class="hint">none</span>{% endfor %}</td>
+      <td><form method="post" action="/admin/preview-vendor"><input type="hidden" name="user_id" value="{{ v.id }}">
+        <button class="btn" type="submit">View as</button></form></td>
+    </tr>
+  {% endfor %}
+  {% for g in groups %}
+    <tr>
+      <td>Group: {{ g.name }}{% if g.description %}<span class="hint" style="display:block">{{ g.description }}</span>{% endif %}</td>
+      <td colspan="2"><span class="hint">as a member of this group who has nothing set of their own</span></td>
+      <td><form method="post" action="/admin/preview-vendor"><input type="hidden" name="group_id" value="{{ g.id }}">
+        <button class="btn" type="submit">View as</button></form></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<h2>Or choose what the vendor would have</h2>
+<form method="post" action="/admin/preview-vendor" class="stack" style="max-width:900px">
+  <label>Name for the preview <span class="hint">(optional, e.g. "Bonelk")</span>
+    <input type="text" name="label" maxlength="60" placeholder="Shown in the bar at the top"></label>
+
+  <fieldset>
+    <legend>Brands</legend>
+    {% if brand_warn %}<p class="hint">{{ brand_warn }}</p>{% endif %}
+    <input type="search" id="pvFind" placeholder="Find a brand…" aria-label="Find a brand">
+    <div class="pv-brands" id="pvBrands">
+      {% for b in brands %}<label><input type="checkbox" name="brands" value="{{ b }}"> {{ b }}</label>{% endfor %}
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Reports</legend>
+    <div class="pv-ticks">
+      {% for k, label in areas %}<label><input type="checkbox" name="tools" value="{{ k }}" checked> {{ label }}</label>{% endfor %}
+    </div>
+    <p class="hint" style="margin-top:8px">Extra data</p>
+    <div class="pv-ticks">
+      {% for k, label in caps %}<label><input type="checkbox" name="tools" value="{{ k }}" checked> {{ label }}</label>{% endfor %}
+    </div>
+  </fieldset>
+
+  <fieldset>
+    <legend>Regions</legend>
+    <div class="pv-ticks">
+      {% for r in regions %}<label><input type="checkbox" name="regions" value="{{ r }}" checked> {{ 'Australia' if r == 'AU' else 'New Zealand' }}</label>{% endfor %}
+    </div>
+  </fieldset>
+
+  <p><button class="btn" type="submit">View the site as this vendor</button></p>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var f = document.getElementById("pvFind"), box = document.getElementById("pvBrands");
+  if (!f || !box) return;
+  f.addEventListener("input", function () {
+    var q = f.value.trim().toLowerCase();
+    Array.prototype.forEach.call(box.querySelectorAll("label"), function (l) {
+      l.style.display = !q || l.textContent.toLowerCase().indexOf(q) >= 0 || l.querySelector("input").checked ? "" : "none";
+    });
+  });
+})();
+</script>
+{% endblock %}
