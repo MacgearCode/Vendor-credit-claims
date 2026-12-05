@@ -696,11 +696,13 @@ REPORTS = [
     {"key": "field", "group": "field", "href": "/reports/field", "title": "Field Activity", "icon": "⚑",
      "blurb": "Mova reps: visits, schedule, photos and display compliance (Harvey Norman core range)."},
     {"key": "ageing", "group": "product", "href": "/reports/ageing", "title": "Inventory Ageing", "icon": "◷",
-     "blurb": "How old Macgear's stock is, day by day — by brand, product and location, at cost."},
+     "blurb": "How old Macgear's stock is, day by day — by brand, product and location, at cost.",
+     "vendor_blurb": "How long your products have been in Macgear's warehouses, day by day — units by product and location."},
     {"key": "brand_profit", "group": "product", "href": "/reports/brand-profit", "title": "Brand Profitability", "icon": "◩",
      "blurb": "Net profit by PM and brand after customer rebates, freight, vendor rebates and MDF."},
     {"key": "open_orders", "group": "sales", "href": "/reports/open-orders", "title": "Open Orders", "icon": "⧗",
-     "blurb": "What customers have ordered and the warehouse hasn't shipped: value, picking lines, age."},
+     "blurb": "What customers have ordered and the warehouse hasn't shipped: value, picking lines, age.",
+     "vendor_blurb": "What retailers have ordered and Macgear hasn't shipped yet: units ready to ship and back-ordered."},
     {"key": "gl_mova", "group": "product", "href": "/reports/gl/mova", "title": "GL Accounts — Mova", "icon": "≡",
      "blurb": "Every NetSuite transaction on the Mova recoverable and MDF accrual accounts, with balances."},
     {"key": "gl_anker", "group": "product", "href": "/reports/gl/anker", "title": "GL Accounts — Anker / Eufy / Soundcore", "icon": "≡",
@@ -732,9 +734,13 @@ def nav_tools(request: Request) -> list[dict]:
 def nav_reports(request: Request) -> list[dict]:
     # Sales Explorer is all Macgear $: list it only for people who may see them.
     caps = _caps(request)
-    return [r for r in REPORTS if r["key"] in _allowed(request)
+    mine = [r for r in REPORTS if r["key"] in _allowed(request)
             and (r["key"] != "sales" or "sell_in_value" in caps)
             and (r["key"] != "brand_profit" or "margin" in caps)]
+    # Vendors read their own description where the staff one talks about $ or cost (2026-12-05).
+    if perms.is_vendor(current_user(request)):
+        mine = [{**r, "blurb": r.get("vendor_blurb", r["blurb"])} for r in mine]
+    return mine
 
 
 # Menu sections for the reports (user, 2026-12-04): each REPORTS entry's "group", in this

@@ -84,3 +84,15 @@ def test_only_admins_can_preview(client):
     client.cookies.set(main.PREVIEW_COOKIE, token[:-2] + "00")      # tampered: ignored
     as_(client, mk("admin", [], "boss2@example.com"))
     assert "Viewing the site as a vendor" not in client.get("/").text
+
+
+def test_vendors_read_vendor_wording_on_report_cards(client, monkeypatch):
+    monkeypatch.setattr(main.items, "leaderboard_for", lambda b, r: {"weeks": [], "items": []})
+    monkeypatch.setattr(main.open_orders, "for_user", lambda b, r, m: oo.shape([], date(2026, 12, 5), m))
+    as_(client, mk("admin", [], "boss@example.com"))
+    staff = client.get("/").text
+    assert "at cost." in staff and "value, picking lines, age" in staff
+    _start(client, label="Bonelk", brands=["BONELK"], tools=["ageing", "open_orders", "items"])
+    home = client.get("/").text
+    assert "units by product and location" in home and "units ready to ship and back-ordered" in home
+    assert "at cost." not in home and "value, picking lines" not in home
