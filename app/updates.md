@@ -14,6 +14,11 @@ st_weekly, field, ageing, items, st_table, sell_through, promos, vendor_bills) o
 Add an entry with every commit people would notice. Everything above the first
 "##" is ignored.
 
+## 2026-12-05 | Sign-in security
+- After several wrong passwords in a row, sign-in for that email pauses for 15 minutes. Forgot password still works.
+- Changing your password now signs you out everywhere else, so an old browser or laptop left signed in stops working.
+- Everyone is asked to sign in once more after this update. Your password hasn't changed.
+
 ## 2026-12-05 | View the site as a vendor | admin | feature
 - Admin → View as vendor shows the site exactly as a vendor would see it, without making an account: pick their brands and reports, or copy an existing vendor account or group ("View as this vendor" on their user page).
 - An orange bar shows while you're previewing, with a button to stop. Nothing can be changed while previewing, and it ends by itself after 8 hours. Each preview is in the Activity log.

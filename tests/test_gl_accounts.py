@@ -97,7 +97,7 @@ def _login(client, role, tools):
              password_hash=hash_password(PW), allowed_tools=tools, allowed_brands='["EUFY"]')
     db.add(u)
     db.commit()
-    client.cookies.set(main.COOKIE_NAME, sign(str(u.id), main.APP_SECRET))
+    client.cookies.set(main.COOKIE_NAME, main.session_token(u.id))
     db.close()
 
 

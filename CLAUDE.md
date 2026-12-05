@@ -122,6 +122,23 @@ steps) is in `3PL Portal/docs/email_delivery.md`. Tests: `tests/test_account_ema
 
 The app refuses to demote, disable or delete the last active admin.
 
+**Sign-in hardening (2026-12-05, user's request — "quick wins" before quoting security to management).**
+`tests/test_security.py`.
+- **Throttle:** 5 failed sign-ins for one email in 15 min → that email gets 429 "Too many sign-in attempts"
+  (even with the right password) until the window passes; 30 failures from one IP likewise. In-process
+  (`_login_fails`; single uvicorn worker), cleared by a success or a restart; logged as `sign_in_failed`
+  "too many attempts".
+- **Session cookie = `<user id>.<16-hex fingerprint of the password hash>`** (`session_token`,
+  `_password_fp`), so ANY new password (Settings, reset link, invite) ends every other session; Settings
+  re-issues the changer's own cookie. Bare-id cookies (before this change) are refused — everyone signed in
+  once more after the deploy. Tests sign in with `main.session_token(uid)`.
+- **Cookies are `Secure` behind Caddy:** `_is_https()` reads `X-Forwarded-Proto` (uvicorn has no
+  --proxy-headers, so `request.url.scheme` is always http in production — the old `scheme == "https"`
+  checks on the home_view / preview cookies were never true there).
+- **Headers on every response** (`security_headers` middleware, outermost): X-Frame-Options SAMEORIGIN,
+  X-Content-Type-Options nosniff, Referrer-Policy strict-origin-when-cross-origin, HSTS 1 year over
+  HTTPS. No CSP yet (pages rely on inline scripts and cdnjs).
+
 **User groups (2026-12-04, user's request: 14 users, heading past 50)** — `UserGroup` (table
 `user_groups`: name, description, role user|vendor, allowed_tools / allowed_brands / allowed_regions),
 `User.group_id` (additive column; relationship `lazy="joined"` so the middleware's detached user keeps

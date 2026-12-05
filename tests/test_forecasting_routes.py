@@ -131,6 +131,6 @@ def test_only_staff_with_the_area(client):
     mk("admin", [], "boss@example.com")
     for role, areas, code in (("user", ["forecasting"], 200), ("user", ["targets"], 403),
                               ("vendor", ["forecasting"], 403)):
-        client.cookies.set(main.COOKIE_NAME, sign(str(mk(role, areas, f"{role}{areas[0]}@x.com")), main.APP_SECRET))
+        client.cookies.set(main.COOKIE_NAME, main.session_token(mk(role, areas, f"{role}{areas[0]}@x.com")))
         assert client.get("/forecasting").status_code == code, (role, areas)
         assert client.get("/forecasting/api/cycles").status_code == code, (role, areas)

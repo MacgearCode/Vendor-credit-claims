@@ -85,7 +85,7 @@ def mk(role, areas, email, brands=None):
 
 
 def as_(c, uid):
-    c.cookies.set(main.COOKIE_NAME, sign(str(uid), main.APP_SECRET))
+    c.cookies.set(main.COOKIE_NAME, main.session_token(uid))
 
 
 def test_vendor_opens_updates_but_sees_only_shared_entries(client):

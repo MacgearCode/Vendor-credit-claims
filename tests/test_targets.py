@@ -141,14 +141,14 @@ def mk(role, areas, email):
 def test_only_staff_with_the_area(client):
     mk("admin", [], "boss@example.com")
     for role, areas, code in (("user", ["targets"], 200), ("user", ["promos"], 403), ("vendor", ["targets"], 403)):
-        client.cookies.set(main.COOKIE_NAME, sign(str(mk(role, areas, f"{role}{len(areas[0])}@x.com")), main.APP_SECRET))
+        client.cookies.set(main.COOKIE_NAME, main.session_token(mk(role, areas, f"{role}{len(areas[0])}@x.com")))
         assert client.get("/targets").status_code == code, (role, areas)
         assert client.get("/targets/api/scenarios").status_code == code, (role, areas)
 
 
 def test_commit_records_who(client):
     mk("admin", [], "boss@example.com")
-    client.cookies.set(main.COOKIE_NAME, sign(str(mk("user", ["targets"], "planner@example.com")), main.APP_SECRET))
+    client.cookies.set(main.COOKIE_NAME, main.session_token(mk("user", ["targets"], "planner@example.com")))
     sid = scenario(client)["id"]
     assert client.post(f"/targets/api/scenarios/{sid}/commit", json={}).json()["committed_by"] == "planner@example.com"
 
@@ -312,7 +312,7 @@ def test_show_up_to_month_hides_later_targets_from_the_site(client):
 
 def test_only_admins_set_what_the_site_shows(client):
     mk("admin", [], "boss@example.com")
-    client.cookies.set(main.COOKIE_NAME, sign(str(mk("user", ["targets"], "planner@example.com")), main.APP_SECRET))
+    client.cookies.set(main.COOKIE_NAME, main.session_token(mk("user", ["targets"], "planner@example.com")))
     sid = scenario(client)["id"]
     client.post(f"/targets/api/scenarios/{sid}/commit", json={})
     assert client.get("/targets/api/visibility").json()["can_edit"] is False

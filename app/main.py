@@ -136,6 +136,14 @@ APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
 APP_SECRET = os.environ.get("APP_SECRET", "") or "dev-insecure-secret-change-me"
 COOKIE_NAME = "claims_session"
 COOKIE_MAX_AGE = 60 * 60 * 24 * 30          # 30 days
+# Repeated failed sign-ins (2026-12-05): after LOGIN_MAX_FAILS failures for one email inside
+# LOGIN_WINDOW_S, that email is refused for the rest of the window; LOGIN_MAX_FAILS_IP does the
+# same for one address trying many emails. In memory - the app runs as a single uvicorn process -
+# so a restart clears it, which is fine for slowing down guessing.
+LOGIN_WINDOW_S = 15 * 60
+LOGIN_MAX_FAILS = 5
+LOGIN_MAX_FAILS_IP = 30
+_login_fails: dict = defaultdict(list)       # ("email", x) / ("ip", x) -> failure times
 # A reset is asked for by the person who will use it, seconds later; an invite may sit in
 # an inbox until tomorrow. Same split as 3PL Portal.
 RESET_TOKEN_TTL_MIN = int(os.environ.get("RESET_TOKEN_TTL_MIN", "45"))
@@ -145,6 +153,49 @@ INVITE_TOKEN_TTL_MIN = int(os.environ.get("INVITE_TOKEN_TTL_MIN", str(7 * 24 * 6
 # bearer-token Teams post that Windmill calls)
 _AUTH_EXEMPT_PREFIXES = ("/static", "/login", "/logout", "/set-password", "/forgot",
                          "/admin/sync-pricing", "/internal/teams")
+
+
+def _is_https(request: Request) -> bool:
+    """True behind Caddy too: uvicorn runs without --proxy-headers, so the request itself
+    looks like http and only Caddy's X-Forwarded-Proto says it came in over HTTPS."""
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return request.url.scheme == "https" or proto == "https"
+
+
+def _password_fp(password_hash: str | None) -> str:
+    """A short fingerprint of the stored hash, carried in the session cookie. Setting a new
+    password (Settings, reset link, invite) changes it, so every older session stops working."""
+    return hashlib.sha256((password_hash or "").encode()).hexdigest()[:16]
+
+
+def session_token(user) -> str:
+    """The signed session cookie value for a user (or a user id)."""
+    if not hasattr(user, "password_hash"):
+        db = SessionLocal()
+        try:
+            user = db.get(User, int(user))
+        finally:
+            db.close()
+    return sign(f"{user.id}.{_password_fp(user.password_hash)}", APP_SECRET)
+
+
+def _set_session(resp, request: Request, user) -> None:
+    resp.set_cookie(COOKIE_NAME, session_token(user), max_age=COOKIE_MAX_AGE,
+                    httponly=True, samesite="lax", secure=_is_https(request))
+
+
+def _login_blocked(email: str, ip: str) -> bool:
+    cutoff = time.time() - LOGIN_WINDOW_S
+    for key in (("email", email), ("ip", ip)):
+        _login_fails[key] = [t for t in _login_fails[key] if t > cutoff]
+    return (len(_login_fails[("email", email)]) >= LOGIN_MAX_FAILS
+            or len(_login_fails[("ip", ip)]) >= LOGIN_MAX_FAILS_IP)
+
+
+def _login_failed(email: str, ip: str) -> None:
+    now = time.time()
+    _login_fails[("email", email)].append(now)
+    _login_fails[("ip", ip)].append(now)
 
 
 class LegacyAdmin:
@@ -225,12 +276,13 @@ def _user_from_cookie(request: Request):
         return None
     if value == "legacy":
         return LegacyAdmin() if APP_PASSWORD else None
-    if not value.isdigit():
+    uid, _, fp = value.partition(".")
+    if not uid.isdigit() or not fp:       # a bare id is a cookie from before 2026-12-05: sign in again
         return None
     db = SessionLocal()
     try:
-        user = db.get(User, int(value))
-        if user and user.active:
+        user = db.get(User, int(uid))
+        if user and user.active and hmac.compare_digest(fp, _password_fp(user.password_hash)):
             db.expunge(user)       # detached copy for the request; never written back
             return user
         return None
@@ -344,6 +396,21 @@ async def require_login(request: Request, call_next):
     return response
 
 
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Standard browser protections on every response (2026-12-05): no framing by other sites
+    (clickjacking), no MIME sniffing, no full URLs leaked to other sites, and HTTPS-only
+    for a year once a browser has seen the site over HTTPS."""
+    response = await call_next(request)
+    h = response.headers
+    h.setdefault("X-Frame-Options", "SAMEORIGIN")
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if _is_https(request):
+        h.setdefault("Strict-Transport-Security", "max-age=31536000")
+    return response
+
+
 def current_user(request: Request):
     return getattr(request.state, "user", None)
 
@@ -448,7 +515,9 @@ async def settings_password(request: Request, db: Session = Depends(get_db)):
     u.password_hash = hash_password(pw)
     db.commit()
     audit.log(db, "password_changed", request, user=u)
-    return RedirectResponse("/settings?ok=password#password", status_code=303)
+    resp = RedirectResponse("/settings?ok=password#password", status_code=303)
+    _set_session(resp, request, u)          # the new password signs out every other session, not this one
+    return resp
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -466,11 +535,19 @@ async def login_submit(request: Request, db: Session = Depends(get_db)):
     form = await request.form()
     ident = (form.get("username", "") or "").strip()
     pw = form.get("password", "")
+    ip = audit.client_ip(request)
+    if _login_blocked(ident.lower(), ip):
+        audit.log(db, "sign_in_failed", request, email=ident.lower(), detail="too many attempts")
+        return templates.TemplateResponse(
+            request, "login.html",
+            {"error": "Too many sign-in attempts. Wait 15 minutes and try again, "
+                      "or use Forgot password.", "notice": ""},
+            status_code=429)
 
     user = db.scalar(select(User).where(User.email == ident.lower()))
     if user and user.active and user.password_hash and verify_password(pw, user.password_hash):
         audit.signed_in(db, user, request)
-        token = sign(str(user.id), APP_SECRET)
+        token = session_token(user)
     elif (APP_PASSWORD and hmac.compare_digest(ident, APP_USERNAME)
             and hmac.compare_digest(pw, APP_PASSWORD)):
         audit.log(db, "sign_in", request, email=f"{APP_USERNAME} (shared login)")
@@ -479,6 +556,7 @@ async def login_submit(request: Request, db: Session = Depends(get_db)):
         why = ("no such account" if user is None else "account disabled" if not user.active
                else "no password set yet" if not user.password_hash else "wrong password")
         audit.log(db, "sign_in_failed", request, user=user, email=ident.lower(), detail=why)
+        _login_failed(ident.lower(), ip)
         # One message for every failure — a distinct "no such user" would let
         # anyone enumerate who has an account here.
         return templates.TemplateResponse(
@@ -487,8 +565,9 @@ async def login_submit(request: Request, db: Session = Depends(get_db)):
             status_code=401)
 
     resp = RedirectResponse("/", status_code=303)
+    _login_fails.pop(("email", ident.lower()), None)
     resp.set_cookie(COOKIE_NAME, token, max_age=COOKIE_MAX_AGE,
-                    httponly=True, samesite="lax")
+                    httponly=True, samesite="lax", secure=_is_https(request))
     return resp
 
 
@@ -888,7 +967,7 @@ def home(request: Request, view: str = "", m: str = "", who: str = ""):
         if getattr(user, "id", None) and view != saved:
             _save_prefs(user.id, home_view=view)          # My settings shows the same choice
         resp.set_cookie("home_view", view, max_age=365 * 24 * 3600, httponly=True, samesite="lax",
-                        secure=request.url.scheme == "https")
+                        secure=_is_https(request))
     return resp
 
 
@@ -3128,7 +3207,7 @@ async def preview_vendor_start(request: Request, db: Session = Depends(get_db)):
                      f" · regions {', '.join(regions) or 'all'}")
     resp = RedirectResponse("/", status_code=303)
     resp.set_cookie(PREVIEW_COOKIE, _preview_token(label, tools, brands, regions, of_user),
-                    max_age=PREVIEW_MAX_AGE, httponly=True, samesite="lax", secure=request.url.scheme == "https")
+                    max_age=PREVIEW_MAX_AGE, httponly=True, samesite="lax", secure=_is_https(request))
     return resp
 
 

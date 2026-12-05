@@ -49,7 +49,7 @@ def make_user(role, areas=None, brands=None, regions=None, email=None):
 
 
 def login_as(client, uid):
-    client.cookies.set(main.COOKIE_NAME, sign(str(uid), main.APP_SECRET))
+    client.cookies.set(main.COOKIE_NAME, main.session_token(uid))
 
 
 INTERNAL_PATHS = ["/promos", "/promo/new", "/help", "/vendor-bills", "/tools",

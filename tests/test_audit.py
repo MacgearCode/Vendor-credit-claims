@@ -55,7 +55,7 @@ def user(uid):
 
 
 def login_as(client, uid):
-    client.cookies.set(main.COOKIE_NAME, sign(str(uid), main.APP_SECRET))
+    client.cookies.set(main.COOKIE_NAME, main.session_token(uid))
 
 
 def test_sign_in_records_time_ip_and_count(client):

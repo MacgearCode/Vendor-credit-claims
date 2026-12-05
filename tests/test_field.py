@@ -170,7 +170,7 @@ def mk(role, areas, email):
 
 
 def as_(c, uid):
-    c.cookies.set(main.COOKIE_NAME, sign(str(uid), main.APP_SECRET))
+    c.cookies.set(main.COOKIE_NAME, main.session_token(uid))
 
 
 PAGES = ["/reports/field", "/reports/field/compliance", "/reports/field/feed", "/reports/field/schedule",

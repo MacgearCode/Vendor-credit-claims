@@ -52,7 +52,7 @@ def get(uid):
 
 
 def login_as(client, uid):
-    client.cookies.set(main.COOKIE_NAME, sign(str(uid), main.APP_SECRET))
+    client.cookies.set(main.COOKIE_NAME, main.session_token(uid))
 
 
 # ---- forgot password ---------------------------------------------------------------
